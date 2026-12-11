@@ -1,5 +1,6 @@
 // license:GPLv3+
 #include "common.h"
+#include "NotificationOverlay.h"
 #include "ScoresFileWriter.h"
 #include "ScriptRecorder.h"
 #include "PinMameCapture.h"
@@ -24,6 +25,7 @@ static std::unique_ptr<Controllers> controllers;
 static std::unique_ptr<StateSources> stateSources;
 static bool stopping = false, tableActive = false;
 static std::string cachedTablePath;
+static NotificationOverlay scoreSavedOverlay;
 static std::deque<std::string> pendingNotices;
 static std::set<std::string> announcedNotices, receivedResults;
 static size_t savedGames = 0;
@@ -34,7 +36,7 @@ static std::set<std::filesystem::path> outputDirectories;
 MSGPI_STRING_VAL_SETTING(outputFolder, "OutputFolder", "Scores Output Folder",
    "Folder containing scores.json; empty writes beside the VPX table.", true, "", 1024);
 MSGPI_BOOL_VAL_SETTING(notifications, "Notifications", "Notifications",
-   "Show capture status, confirmed saves and storage failures in VPX.", true, true);
+   "Show confirmed saves and storage failures in VPX.", true, true);
 
 static std::string TablePath() {
    if (!tableActive || !vpxApi || !cachedTablePath.empty()) return cachedTablePath;
@@ -75,7 +77,8 @@ static bool Save(const CompletedGameRecord& record) {
    pendingRecords.erase(record.id);
    if (report.savedGames) {
       LOGI("Completed score saved: id=%s, history=%s", record.id.c_str(), PathUtf8(directory / "scores.json").c_str());
-      Notify("saved:" + record.id, "ScoreTracker: score saved.");
+      if (notifications_Val && tableActive && !stopping && !scoreSavedOverlay.ShowScoreSaved())
+         LOGW("Could not display the SDL score saved notification");
    }
    return true;
 }
@@ -112,13 +115,14 @@ static void ControllersChanged() {
 }
 static void OnFrame(unsigned, void*, void*) {
    if (stopping || !tableActive) return;
+   if (notifications_Val) scoreSavedOverlay.Update();
+   else scoreSavedOverlay.Hide();
    try {
       if (stateSources) {
          for (auto& [endpoint, machine] : machines) {
             const NativeGameState sample = stateSources->With([&](const std::vector<StateSrcId>& sources) {
                return ReadNativeGameState(sources, endpoint);
             });
-            if (sample.readable) Notify("native-ready:" + machine.game, "ScoreTracker: PinMAME capture active.");
             const bool wasActive = machine.capture.Active();
             const auto record = machine.capture.Observe(sample, UnixMilliseconds(), MonotonicMilliseconds(),
                machine.game.substr(9), TablePath(), OutputPath());
@@ -151,6 +155,7 @@ static void OnTableStart(unsigned, void*, void*) {
 }
 static void OnTableEnd(unsigned, void*, void*) {
    tableActive = false;
+   scoreSavedOverlay.Hide();
    for (auto& [endpoint, machine] : machines) machine.capture.Reset();
    Retry(0, nullptr, nullptr);
    LOGI("Table score summary: received=%u, saved=%u, memory_pending=%u",
@@ -199,7 +204,9 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginLoad(uint32_t sessionId, const MsgP
    Retry(0, nullptr, nullptr);
 }
 MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginUnload() {
-   stopping = true; tableActive = false; Retry(0, nullptr, nullptr);
+   stopping = true; tableActive = false;
+   scoreSavedOverlay.Hide();
+   Retry(0, nullptr, nullptr);
    if (!pendingRecords.empty()) LOGE("Unloading with %u completed results not confirmed saved; inspect the pending journal and preceding errors", unsigned(pendingRecords.size()));
    ScriptRecorder::Enabled = false; ++ScriptRecorder::Generation;
    if (scriptApi) UnregisterRecorder(scriptApi);

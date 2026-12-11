@@ -36,7 +36,8 @@ endif()
 set(SCORETRACKER_SOURCES
    src/ScoreTrackerPlugin.cpp src/GameRecord.cpp src/ScriptRecorder.cpp src/ScoresFileWriter.cpp
    src/common.h src/GameRecord.h src/ScriptRecorder.h src/ScoresFileWriter.h
-   src/PinMameCapture.cpp src/PinMameCapture.h)
+   src/PinMameCapture.cpp src/PinMameCapture.h
+   src/NotificationOverlay.cpp src/NotificationOverlay.h)
 if(BUILD_STATIC)
    add_library(ScoreTrackerPlugin STATIC ${SCORETRACKER_SOURCES})
    set_target_properties(ScoreTrackerPlugin PROPERTIES OUTPUT_NAME plugin-scoretracker POSITION_INDEPENDENT_CODE ON)
@@ -50,6 +51,9 @@ else()
    endif()
 endif()
 target_include_directories(ScoreTrackerPlugin PRIVATE src third-party/include)
+if(CMAKE_DL_LIBS)
+   target_link_libraries(ScoreTrackerPlugin PRIVATE ${CMAKE_DL_LIBS})
+endif()
 if(WIN32)
    if(MSVC)
       set_target_properties(ScoreTrackerPlugin PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

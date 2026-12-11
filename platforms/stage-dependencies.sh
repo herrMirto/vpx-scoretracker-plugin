@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ScoreTracker uses only public headers; native notifications are owned by VPX.
+# ScoreTracker uses only public headers; the save popup resolves SDL from the VPX runtime.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 source "$ROOT/platforms/config.sh"

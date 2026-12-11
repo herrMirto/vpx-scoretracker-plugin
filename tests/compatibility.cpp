@@ -81,8 +81,8 @@ static nlohmann::json History() {
    std::ifstream in(fs::path(output)/"scores.json"); return nlohmann::json::parse(in);
 }
 static size_t Games() { return fs::exists(fs::path(output)/"scores.json") ? History()["games"].size() : 0; }
-static size_t SavedNotices() {
-   return std::count_if(notices.begin(),notices.end(),[](const auto& msg){ return msg=="ScoreTracker: score saved."; });
+static size_t SavedResults() {
+   return std::count_if(logs.begin(), logs.end(), [](const auto& msg) { return msg.starts_with("Completed score saved:"); });
 }
 static ScriptVariant Call(void* object, const char* name, ScriptVariant* args=nullptr) {
    ScriptVariant result{};
@@ -136,36 +136,35 @@ int main(int argc,char** argv) {
       values[0]=0;values[1]=1;values[2]=values[3]=0;values[4]=350798730;values[5]=0;values[6]=3;
       load(7,&api);assert(recorder);assert(notices.empty());Event("VPX/OnGameStart:1");
       Frame();assert(notices.empty());uiReady=true;Frame();
-      if(notificationsEnabled)assert(notices.size()==1&&notices[0].find("PinMAME capture active")!=std::string::npos);
-      else assert(notices.empty());
+      assert(notices.empty());
       for(const auto& msg:notices)assert(msg.find("integration failure")==std::string::npos);
       assert(Games()==0); // Previous game's score and boot values are never appended.
       if(cycle==0){
          Start(2);values[0]=1;Frame();assert(Games()==0); // Earlier-ball game_over pulse.
          values[0]=0;values[3]=2;Frame();values[3]=3;Frame();values[0]=1;Frame();assert(Games()==0); // Last player not observed.
          values[0]=0;values[2]=2;Frame();values[4]=9007199254740993LL;values[5]=0;values[0]=1;Frame();
-         assert(Games()==1&&SavedNotices()==1);
+         assert(Games()==1&&SavedResults()==1);
          const auto game=History()["games"][0];assert(game["rom"]=="afm_113b");
          assert(!game.contains("evidence"));
          assert(game["scores"][0]["score"]==9007199254740993LL&&game["scores"][1]["score"]==0);
-         Frame();Frame();assert(Games()==1&&SavedNotices()==1);
-         Start();Complete(0);assert(Games()==2&&SavedNotices()==2);
+         Frame();Frame();assert(Games()==1&&SavedResults()==1);
+         Start();Complete(0);assert(Games()==2&&SavedResults()==2);
          Start();sourceLive=false;Event("Controller/" CTLPI_STATE_ON_SRC_CHG_MSG);
          const auto oldReads=reads;Frame();assert(reads==oldReads);
          sourceLive=true;Event("Controller/" CTLPI_STATE_ON_SRC_CHG_MSG);Frame();Complete(555);assert(Games()==2);
          Idle();Start(); // Closing an unfinished game must not write.
       }else if(cycle==1){
          std::ofstream(fs::path(output)/"scores.json")<<"{\"schema_version\":2,\"games\":[]}";
-         Idle();Start();Complete(12345);assert(Games()==0&&SavedNotices()==0);
+         Idle();Start();Complete(12345);assert(Games()==0&&SavedResults()==0);
          assert(notices.back().find("failed to save")!=std::string::npos);
          assert(!fs::is_empty(fs::path(output)/".scoretracker-pending"));
          std::ofstream(fs::path(output)/"scores.json")<<"{\"schema_version\":1,\"games\":[]}";
-         Event("ScoreTracker/RetryPending:1");assert(Games()==1&&SavedNotices()==1);
-         Event("ScoreTracker/RetryPending:1");assert(Games()==1&&SavedNotices()==1);
+         Event("ScoreTracker/RetryPending:1");assert(Games()==1&&SavedResults()==1);
+         Event("ScoreTracker/RetryPending:1");assert(Games()==1&&SavedResults()==1);
       }else if(cycle==2){
          const std::string legacy="{\"games\":[{\"old\":true}]}";
          std::ofstream(fs::path(output)/"scores.json")<<legacy;
-         Idle();Start();Complete(987);assert(Games()==1&&SavedNotices()==1);
+         Idle();Start();Complete(987);assert(Games()==1&&SavedResults()==1);
          bool backup=false;for(const auto& file:fs::directory_iterator(output))if(file.path().filename().string().starts_with("scores.legacy-")){
             std::ifstream in(file.path());assert(std::string(std::istreambuf_iterator<char>(in),{})==legacy);backup=true;
          }assert(backup);
@@ -175,12 +174,14 @@ int main(int argc,char** argv) {
          ScriptVariant args[2]{};args[0].vInt=1;char score[]="333";args[1].vString.string=score;
          assert(Call(object,"SetPlayerScore",args).vBool);assert(Call(object,"CompleteGame").vBool);Call(object,"Release");assert(Games()==2);
       }
-      for(const auto& message:notices)
-         assert(std::all_of(message.begin(),message.end(),[](unsigned char c){return c<128;}));
+      for (const auto& message : notices) {
+         assert(message != "ScoreTracker: score saved.");
+         assert(std::all_of(message.begin(), message.end(), [](unsigned char c) { return c < 128; }));
+      }
       const auto before=Games(),beforeNotices=notices.size();Event("VPX/OnGameEnd:1");assert(Games()==before&&notices.size()==beforeNotices);
       const auto oldReads=reads;Frame();unload();assert(reads==oldReads&&subscriptions.empty()&&!recorder);
       for(const auto& [id,count]:refs)assert(count==0);
    }
    dlclose(library);fs::remove_all(root);
-   std::cout<<"PASS: actual module uses public Controller states only; native completion, player order, exact scores, zero, consecutive games, no exit fallback, source invalidation, failure/retry, legacy backup, script recording and native notifications; no timers, custom PinMAME API or ROM paths\n";
+   std::cout<<"PASS: actual module uses public Controller states only; native completion, player order, exact scores, zero, consecutive games, no exit fallback, source invalidation, failure/retry, legacy backup, script recording and error notifications; no timers, custom PinMAME API or ROM paths\n";
 }

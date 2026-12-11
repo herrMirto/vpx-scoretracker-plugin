@@ -4,7 +4,7 @@ The startup log must contain native-controller-capture-r1. The active module use
 Controller states from stock PinMAME. It must never request
 ScoreCapture/GetCompletedGame:1 or report a PinMAME integration mismatch.
 
-Capture readiness is notified once decoded states are readable. Completed records
+Capture starts silently once decoded states are readable. Completed records
 require observed idle, ball-1 play and an explicit guarded game_over transition.
 Closing VPX is not a completion event. See docs/CAPTURE-CONTRACT.md for the public
 API's asynchronous-read and ROM-specific semantic limitations.

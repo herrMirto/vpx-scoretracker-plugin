@@ -8,7 +8,7 @@ ScoreTracker — native VPX score capture
 4. The PinMAME host must expose decoded game states for the ROM. ScoreTracker
    discovers their hierarchical paths, formats and explicit Player N labels.
    It requires game_over, player_count, current_player, current_ball and scores.
-5. Start and complete a game. A native VPX notification confirms a durable save.
+5. Start and complete a game. A compact SDL popup confirms a durable save for three seconds when the playfield supports SDL popups.
    scores.json is beside the table unless OutputFolder is configured.
 
 Capture is event driven. There are no sleeps, score-stability windows, minimum
