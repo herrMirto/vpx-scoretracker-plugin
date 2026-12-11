@@ -12,7 +12,8 @@ struct CompletedGameRecord {
    std::string tablePath;
    std::string outputPath;
    std::string rom;
-   std::string source;
+   std::string vpxHash;
+   std::string romHash;
    int64_t startedUnixMs = 0, endedUnixMs = 0, durationMs = 0;
    std::vector<int64_t> scores;
 };

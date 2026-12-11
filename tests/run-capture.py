@@ -16,7 +16,7 @@ if args.sanitize:
 with tempfile.TemporaryDirectory(prefix='scoretracker-capture-') as temp:
     work = Path(temp)
     for name, sources in [
-        ('capture', ['tests/capture.cpp', 'src/GameRecord.cpp', 'src/ScoresFileWriter.cpp', 'src/ScriptRecorder.cpp', 'src/PinMameCapture.cpp']),
+        ('capture', ['tests/capture.cpp', 'src/GameRecord.cpp', 'src/ScoresFileWriter.cpp', 'src/ScriptRecorder.cpp', 'src/PinMameCapture.cpp', 'src/FileHashes.cpp']),
     ]:
         binary = work/name
         subprocess.run(['c++', *flags, *[str(root/s) for s in sources], '-o', str(binary)], check=True)

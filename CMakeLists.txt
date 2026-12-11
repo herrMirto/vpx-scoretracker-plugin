@@ -37,7 +37,8 @@ set(SCORETRACKER_SOURCES
    src/ScoreTrackerPlugin.cpp src/GameRecord.cpp src/ScriptRecorder.cpp src/ScoresFileWriter.cpp
    src/common.h src/GameRecord.h src/ScriptRecorder.h src/ScoresFileWriter.h
    src/PinMameCapture.cpp src/PinMameCapture.h
-   src/NotificationOverlay.cpp src/NotificationOverlay.h)
+   src/NotificationOverlay.cpp src/NotificationOverlay.h
+   src/FileHashes.cpp src/FileHashes.h)
 if(BUILD_STATIC)
    add_library(ScoreTrackerPlugin STATIC ${SCORETRACKER_SOURCES})
    set_target_properties(ScoreTrackerPlugin PROPERTIES OUTPUT_NAME plugin-scoretracker POSITION_INDEPENDENT_CODE ON)
@@ -50,6 +51,8 @@ else()
       set_target_properties(ScoreTrackerPlugin PROPERTIES SUFFIX .dylib)
    endif()
 endif()
+find_package(Threads REQUIRED)
+target_link_libraries(ScoreTrackerPlugin PRIVATE Threads::Threads)
 target_include_directories(ScoreTrackerPlugin PRIVATE src third-party/include)
 if(CMAKE_DL_LIBS)
    target_link_libraries(ScoreTrackerPlugin PRIVATE ${CMAKE_DL_LIBS})
@@ -63,18 +66,17 @@ if(WIN32)
 endif()
 set(STAGE_DIR "${CMAKE_BINARY_DIR}/scoretracker")
 set_property(TARGET ScoreTrackerPlugin APPEND PROPERTY LINK_DEPENDS
+   "${CMAKE_CURRENT_SOURCE_DIR}/third-party/picosha2/LICENSE"
    "${CMAKE_CURRENT_SOURCE_DIR}/INSTALL.txt"
-   "${CMAKE_CURRENT_SOURCE_DIR}/schema/scores.schema.json"
    "${CMAKE_CURRENT_SOURCE_DIR}/docs/CAPTURE-CONTRACT.md"
    "${CMAKE_CURRENT_SOURCE_DIR}/examples/table-recorder.vbs")
 add_custom_command(TARGET ScoreTrackerPlugin POST_BUILD
    COMMAND "${CMAKE_COMMAND}" -E rm -rf "${STAGE_DIR}"
    COMMAND "${CMAKE_COMMAND}" -E make_directory "${STAGE_DIR}/licenses"
-   COMMAND "${CMAKE_COMMAND}" -E make_directory "${STAGE_DIR}/schema"
-   COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/schema/scores.schema.json" "${STAGE_DIR}/schema/scores.schema.json"
    COMMAND "${CMAKE_COMMAND}" -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/examples" "${STAGE_DIR}/examples"
    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/docs/CAPTURE-CONTRACT.md" "${STAGE_DIR}/CAPTURE-CONTRACT.md"
    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:ScoreTrackerPlugin>" "${STAGE_DIR}/"
+   COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/third-party/picosha2/LICENSE" "${STAGE_DIR}/licenses/PicoSHA2.txt"
    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" "${STAGE_DIR}/licenses/ScoreTracker.txt"
    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/third-party/include/nlohmann/json.hpp" "${STAGE_DIR}/licenses/nlohmann-json.hpp")
 if(NOT BUILD_STATIC)
@@ -89,8 +91,7 @@ else()
    option(BUILD_TESTING "Build replay tests with a cross toolchain" OFF)
 endif()
 if(BUILD_TESTING)
-   find_package(Threads REQUIRED)
-   add_executable(capture-tests tests/capture.cpp src/GameRecord.cpp src/ScoresFileWriter.cpp src/ScriptRecorder.cpp src/PinMameCapture.cpp)
+   add_executable(capture-tests tests/capture.cpp src/GameRecord.cpp src/ScoresFileWriter.cpp src/ScriptRecorder.cpp src/PinMameCapture.cpp src/FileHashes.cpp)
    target_include_directories(capture-tests PRIVATE src third-party/include)
    target_link_libraries(capture-tests PRIVATE Threads::Threads)
    add_test(NAME capture-and-storage COMMAND capture-tests "${CMAKE_CURRENT_BINARY_DIR}/test-history")

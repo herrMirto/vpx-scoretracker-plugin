@@ -4,16 +4,19 @@
 namespace ScoreTracker {
 uint64_t ScriptRecorder::Generation = 0;
 bool ScriptRecorder::Enabled = false;
-ScriptRecorder::ScriptRecorder(std::string table, std::string output, uint64_t generation, SaveGame save)
-   : m_save(std::move(save)), m_generation(generation) {
+ScriptRecorder::ScriptRecorder(std::string table, std::string output, uint64_t generation,
+   std::function<std::string()> resolveRom, SaveGame save)
+   : m_resolveRom(std::move(resolveRom)), m_save(std::move(save)), m_generation(generation) {
    m_record.tablePath = std::move(table);
    m_record.outputPath = std::move(output);
-   m_record.source = "table_script";
 }
 bool ScriptRecorder::Current() const { return Enabled && m_generation == Generation && !m_record.tablePath.empty(); }
 bool ScriptRecorder::BeginGame(int players) {
    if (!Current() || m_active || players < 1 || players > 8) return false;
-   try { m_record.id = NewGameId(); } catch (const std::exception&) { return false; }
+   try {
+      m_record.rom = m_resolveRom();
+      m_record.id = NewGameId();
+   } catch (const std::exception&) { return false; }
    m_record.startedUnixMs = UnixMilliseconds();
    m_startedMono = MonotonicMilliseconds();
    m_record.scores.assign(size_t(players), 0);

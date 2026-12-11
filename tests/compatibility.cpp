@@ -9,6 +9,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <filesystem>
 #include <fstream>
@@ -27,7 +28,7 @@ static ScriptablePluginAPI script{};
 static LoggingPluginAPI logging{};
 static ScriptClassDef* recorder = nullptr;
 static std::string tablePath, output;
-static bool uiReady = false, notificationsEnabled = true, sourceLive = true;
+static bool uiReady = false, notificationsEnabled = true, sourceLive = true, controllerLive = true;
 static unsigned reads = 0;
 static bool hostGameActive = false;
 static std::vector<std::string> notices, logs;
@@ -60,7 +61,8 @@ static void Broadcast(uint32_t, unsigned id, void* data) {
    if (IsId(id,"Login/GetAPI:1")) *static_cast<LoggingPluginAPI**>(data) = &logging;
    if (IsId(id,"Controller/" CTLPI_CONTROLLERS_GET_MSG)) {
       auto& msg = *static_cast<GetControllersMsg*>(data);
-      if (msg.maxEntryCount) msg.entries[0] = {42,"pinmame::afm_113b"}; msg.count = 1;
+      if (controllerLive && msg.maxEntryCount) msg.entries[0] = {42,"pinmame::afm_113b"};
+      msg.count = controllerLive ? 1 : 0;
    }
    if (IsId(id,"Controller/" CTLPI_STATE_GET_SRC_MSG)) {
       auto& msg = *static_cast<GetStateSrcMsg*>(data); msg.count = sourceLive ? 1 : 0;
@@ -103,6 +105,7 @@ static void Complete(int64_t score, unsigned players=1) {
 int main(int argc,char** argv) {
    assert(argc==3);
    const auto root=fs::path(argv[2])/("native-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+   assert(setenv("HOME", root.c_str(), 1) == 0); // Keep ROM fallback isolated from the real user folder.
    MsgPluginAPI api{}; api.GetMsgID=GetId;
    api.ReleaseMsgID=[](unsigned id){assert(refs[id]>0);--refs[id];};
    api.BroadcastMsg=Broadcast;
@@ -132,6 +135,13 @@ int main(int argc,char** argv) {
    const auto unload=reinterpret_cast<void(*)()>(dlsym(library,"ScoreTrackerPluginUnload"));assert(load&&unload);
    for(unsigned cycle=0;cycle<4;++cycle){
       output=(root/std::to_string(cycle)).string();fs::create_directories(output);tablePath=(fs::path(output)/"AFM.vpx").string();
+      std::ofstream(tablePath, std::ios::binary) << "abc";
+      if (cycle == 0) {
+         const auto romDir = fs::path(output) / "pinmame" / "roms";
+         fs::create_directories(romDir);
+         std::ofstream(romDir / "afm_113b.zip", std::ios::binary) << "hello";
+      }
+      controllerLive = true;
       notices.clear();logs.clear();sourceLive=true;uiReady=false;notificationsEnabled=cycle!=3;
       values[0]=0;values[1]=1;values[2]=values[3]=0;values[4]=350798730;values[5]=0;values[6]=3;
       load(7,&api);assert(recorder);assert(notices.empty());Event("VPX/OnGameStart:1");
@@ -145,7 +155,9 @@ int main(int argc,char** argv) {
          values[0]=0;values[2]=2;Frame();values[4]=9007199254740993LL;values[5]=0;values[0]=1;Frame();
          assert(Games()==1&&SavedResults()==1);
          const auto game=History()["games"][0];assert(game["rom"]=="afm_113b");
-         assert(!game.contains("evidence"));
+         assert(game["vpx_hash"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+         assert(game["rom_hash"] == "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824");
+         assert(!game.contains("evidence") && !game.contains("source") && History().size() == 1);
          assert(game["scores"][0]["score"]==9007199254740993LL&&game["scores"][1]["score"]==0);
          Frame();Frame();assert(Games()==1&&SavedResults()==1);
          Start();Complete(0);assert(Games()==2&&SavedResults()==2);
@@ -158,21 +170,27 @@ int main(int argc,char** argv) {
          Idle();Start();Complete(12345);assert(Games()==0&&SavedResults()==0);
          assert(notices.back().find("failed to save")!=std::string::npos);
          assert(!fs::is_empty(fs::path(output)/".scoretracker-pending"));
-         std::ofstream(fs::path(output)/"scores.json")<<"{\"schema_version\":1,\"games\":[]}";
+         std::ofstream(fs::path(output)/"scores.json")<<"{\"games\":[]}";
          Event("ScoreTracker/RetryPending:1");assert(Games()==1&&SavedResults()==1);
          Event("ScoreTracker/RetryPending:1");assert(Games()==1&&SavedResults()==1);
       }else if(cycle==2){
          const std::string legacy="{\"games\":[{\"old\":true}]}";
          std::ofstream(fs::path(output)/"scores.json")<<legacy;
          Idle();Start();Complete(987);assert(Games()==1&&SavedResults()==1);
+         assert(History()["games"][0]["rom_hash"].is_null());
          bool backup=false;for(const auto& file:fs::directory_iterator(output))if(file.path().filename().string().starts_with("scores.legacy-")){
             std::ifstream in(file.path());assert(std::string(std::istreambuf_iterator<char>(in),{})==legacy);backup=true;
          }assert(backup);
       }else{
          Idle();Start();Complete(111);assert(Games()==1&&notices.empty());
+         controllerLive = false;
+         Event("Controller/" CTLPI_CONTROLLERS_ON_CHG_MSG);
          void* object=recorder->CreateObject();ScriptVariant count{};count.vInt=1;assert(Call(object,"BeginGame",&count).vBool);
          ScriptVariant args[2]{};args[0].vInt=1;char score[]="333";args[1].vString.string=score;
          assert(Call(object,"SetPlayerScore",args).vBool);assert(Call(object,"CompleteGame").vBool);Call(object,"Release");assert(Games()==2);
+         const auto game = History()["games"][1];
+         assert(game["rom"].is_null() && !game.contains("rom_hash"));
+         assert(game["vpx_hash"] == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
       }
       for (const auto& message : notices) {
          assert(message != "ScoreTracker: score saved.");

@@ -1,6 +1,7 @@
 // license:GPLv3+
 #include "ScoresFileWriter.h"
 #include "common.h"
+#include <algorithm>
 #include <fstream>
 #include <set>
 #include <stdexcept>
@@ -123,38 +124,49 @@ Json Read(const fs::path& path) {
    if (duplicate) throw std::runtime_error("Duplicate JSON keys; original preserved");
    return value;
 }
+void NormalizeStoredGame(Json& game) {
+   if (!game.is_object()) return;
+   // Preserve older scripted results whose ROM was never recorded.
+   if (!game.contains("rom") && game.value("source", Json{}) == "table_script") game["rom"] = nullptr;
+   game.erase("source");
+   game.erase("evidence");
+}
 Json ReadStoredGame(const fs::path& path) {
-   Json game = Read(path);
-   // Ignore retired descriptive metadata in existing journals. New records never
-   // serialize it; scores and stable ids retain their original meaning.
-   if (game.is_object()) game.erase("evidence");
+   auto game = Read(path);
+   NormalizeStoredGame(game);
    return game;
 }
 Json ReadHistory(const fs::path& path, StorageReport* report = nullptr) {
-   if (!fs::exists(path)) return {{"schema_version", 1}, {"games", Json::array()}};
+   if (!fs::exists(path)) return {{"games", Json::array()}};
    Json document = Read(path);
-   // The recognizable experimental format is archived, never migrated. Preflight
-   // is read-only; only a real completed-game write under HistoryLock renames it.
-   if (document.is_object() && document.size() == 1 && document.contains("games") && document["games"].is_array()) {
+   if (!document.is_object() || !document.contains("games") || !document["games"].is_array()
+      || (document.contains("schema_version")
+         ? document.size() != 2 || !document["schema_version"].is_number_integer() || document["schema_version"] != 1
+         : document.size() != 1))
+      throw std::runtime_error("Unsupported or malformed history; original preserved");
+   auto& games = document["games"];
+   // Distinguish experimental records from current files that share their root shape.
+   const bool experimental = !document.contains("schema_version") && !games.empty()
+      && std::all_of(games.begin(), games.end(), [](const Json& game) {
+         return game.is_object() && !game.contains("id") && !game.contains("started_at") && !game.contains("ended_at");
+      });
+   if (experimental) {
       if (report) {
          const auto backup = path.parent_path() / ("scores.legacy-" + NewGameId() + ".json");
          fs::rename(path, backup);
          report->archivedHistory = backup;
          SyncDirectory(path.parent_path());
-         LOGI("Experimental history preserved at %s; creating a new v1 history without migration", PathUtf8(backup).c_str());
+         LOGI("Experimental history preserved at %s", PathUtf8(backup).c_str());
       }
-      return {{"schema_version", 1}, {"games", Json::array()}};
+      return {{"games", Json::array()}};
    }
-   if (!document.is_object() || document.size() != 2 || !document.contains("schema_version")
-      || !document["schema_version"].is_number_integer() || document["schema_version"] != 1
-      || !document.contains("games") || !document["games"].is_array())
-      throw std::runtime_error("Unsupported or malformed history; original preserved");
    std::set<std::string> ids;
-   for (auto& game : document["games"]) {
-      if (game.is_object()) game.erase("evidence");
+   for (auto& game : games) {
+      NormalizeStoredGame(game);
       if (!ValidGameJson(game) || !ids.insert(game["id"].template get<std::string>()).second)
          throw std::runtime_error("Invalid or duplicate game in history; original preserved");
    }
+   document.erase("schema_version");
    return document;
 }
 bool Insert(Json& history, const Json& game) {

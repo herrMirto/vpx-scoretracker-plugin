@@ -15,23 +15,23 @@ Enable = 1
 Notifications = 1
 ```
 
-The [JSON schema](schema/scores.schema.json) and
-[example history](examples/completed-game.json) define the data contract:
-`schema_version`, stable game `id`, table filename, optional ROM identifier,
-start/end timestamps, informational duration, source and ordered player scores.
+The [example history](examples/completed-game.json) shows the `games` list.
+Each new game has a stable `id`, table filename, ROM identifier (null for an
+original table), timestamps, duration in milliseconds and ordered player scores.
+SHA-256 fields identify the VPX file and, when found, the ROM ZIP.
 Zero points are valid. Scores use signed 64-bit integers. Readers in JavaScript
 need integer-preserving handling above Number.MAX_SAFE_INTEGER.
 
 ## Viewer
 
-See [Viewer build and use](viewer/README.md). The Viewer reads the same schema,
+See [Viewer build and use](viewer/README.md). The Viewer reads the same format,
 displays local history and reads optional machine high scores from host-owned
 NVRAM/maps. It does not install the plugin or upload scores.
 
 ## Repository
 
 - `src/`: plugin capture, script integration and durable JSON writer.
-- `schema/`, `examples/`, `docs/`: current format and capture contract.
+- `examples/`, `docs/`: current format and capture contract.
 - `viewer/`, `companion/`: Electron desktop Viewer, TypeScript interface and read-only decoders.
 - `platforms/`: public VPX SDK staging for supported build targets.
 - `scripts/`, `tests/`, `.github/`: validation, packaging, tests and CI.

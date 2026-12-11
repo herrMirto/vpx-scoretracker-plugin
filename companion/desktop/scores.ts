@@ -18,15 +18,28 @@ export async function resolveSource(tables: string, source: string): Promise<str
   }
   return path;
 }
-function records(text: string, source: string): GameRecord[] {
+function readHistory(text: string) {
   const document = parseExact(text);
-  if (document?.schema_version !== 1n || !Array.isArray(document.games)) throw new Error('Unsupported scores schema version');
+  if (!Array.isArray(document?.games) || Object.keys(document).length !== (document.schema_version === 1n ? 2 : 1)) {
+    throw new Error('Unsupported or malformed score history');
+  }
+  return {
+    games: document.games.map((game: any) => {
+      if (!game || typeof game !== 'object' || Array.isArray(game)) throw new Error('Invalid game record');
+      const {source, evidence, ...record} = game;
+      if (record.rom === undefined && source === 'table_script') record.rom = null;
+      return record;
+    }),
+  };
+}
+
+function records(document: ReturnType<typeof readHistory>, source: string): GameRecord[] {
   const ids = new Set<string>();
   return document.games.map((game: any, sourceIndex: number) => {
     if (typeof game?.id !== 'string' || !/^[a-f0-9]{32}$/.test(game.id) || ids.has(game.id)) throw new Error('Invalid or duplicate game id');
     ids.add(game.id);
     if (typeof game.table !== 'string' || !game.table || /[/\\]/.test(game.table)) throw new Error('Invalid table filename');
-    if (game.rom !== undefined && typeof game.rom !== 'string') throw new Error('Invalid ROM identifier');
+    if (game.rom !== null && (typeof game.rom !== 'string' || !game.rom)) throw new Error('Invalid ROM identifier');
     if (!Array.isArray(game.scores) || !game.scores.length || game.scores.length > 8 || game.scores.some((s: any, i: number) =>
       s?.player !== BigInt(i + 1) || typeof s.score !== 'bigint' || s.score < 0n || s.score > 9223372036854775807n)) throw new Error('Invalid player scores');
     if (typeof game.duration_ms !== 'bigint' || game.duration_ms < 0n || game.duration_ms > 9223372036854775807n ||
@@ -71,7 +84,7 @@ export async function scanScores(tables: string, progress?: (snapshot: ScanSnaps
             if (extname(entry.name).toLowerCase() === '.vpx') snapshot.vpxFilesFound++;
             if (entry.name === 'scores.json') {
               snapshot.sourcesScanned++;
-              try { snapshot.games.push(...records(await readFile(path, 'utf8'), relative(root, path))); }
+              try { snapshot.games.push(...records(readHistory(await readFile(path, 'utf8')), relative(root, path))); }
               catch (error) { snapshot.warnings.push({source: relative(root, path), message: String(error)}); }
             }
           }
@@ -104,9 +117,8 @@ export async function removeGame(tables: string, source: string, id: string): Pr
   if (typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) throw new Error('Refresh history before removing a game');
   const path = await resolveSource(tables, source);
   await withHistoryLock(dirname(path), async () => {
-    const text = await readFile(path, 'utf8');
-    records(text, source); // Refuse unsupported or malformed histories before any write.
-    const document = parseExact(text);
+    const document = readHistory(await readFile(path, 'utf8'));
+    records(document, source); // Refuse unsupported or malformed histories before any write.
     const index = document.games.findIndex((game: any) => game.id === id);
     if (index < 0) throw new Error('The history changed; refresh and try again');
     document.games.splice(index, 1);

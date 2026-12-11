@@ -41,24 +41,25 @@ static std::string Timestamp(int64_t ms) {
 }
 nlohmann::ordered_json GameJson(const CompletedGameRecord& g) {
    nlohmann::ordered_json j = {{"id", g.id}, {"table", PathUtf8(Utf8Path(g.tablePath).filename())}};
-   if (!g.rom.empty()) j["rom"] = g.rom;
+   j["rom"] = g.rom.empty() ? nlohmann::ordered_json(nullptr) : nlohmann::ordered_json(g.rom);
+   j["vpx_hash"] = g.vpxHash.empty() ? nlohmann::ordered_json(nullptr) : nlohmann::ordered_json(g.vpxHash);
+   if (!g.rom.empty())
+      j["rom_hash"] = g.romHash.empty() ? nlohmann::ordered_json(nullptr) : nlohmann::ordered_json(g.romHash);
    j["started_at"] = Timestamp(g.startedUnixMs);
    j["ended_at"] = Timestamp(g.endedUnixMs);
    j["duration_ms"] = g.durationMs;
-   j["source"] = g.source;
    j["scores"] = nlohmann::ordered_json::array();
    for (size_t i = 0; i < g.scores.size(); ++i) j["scores"].push_back({{"player", i + 1}, {"score", g.scores[i]}});
    return j;
 }
 bool ValidGameJson(const nlohmann::json& g) {
    if (!g.is_object()) return false;
-   static const std::set<std::string> fields {"id", "table", "rom", "started_at", "ended_at", "duration_ms", "source", "scores"};
+   static const std::set<std::string> fields {"id", "table", "rom", "vpx_hash", "rom_hash", "started_at", "ended_at", "duration_ms", "scores"};
    for (auto it = g.begin(); it != g.end(); ++it) if (!fields.contains(it.key())) return false;
    const auto text = [&](const char* key) { return g.contains(key) && g[key].is_string() && !g[key].get_ref<const std::string&>().empty(); };
-   if (!text("id") || !text("table") || !text("started_at") || !text("ended_at") || !text("source")) return false;
+   if (!text("id") || !text("table") || !text("started_at") || !text("ended_at")) return false;
    const auto id = g["id"].get<std::string>();
    if (id.size() != 32 || !std::all_of(id.begin(), id.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })) return false;
-   if (g["source"] != "pinmame" && g["source"] != "table_script") return false;
    const std::string table = g["table"].get<std::string>();
    if (table.find_first_of("/\\") != std::string::npos) return false;
    static const std::regex timestamp(R"(^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]\.[0-9]{3}Z$)");
@@ -70,8 +71,14 @@ bool ValidGameJson(const nlohmann::json& g) {
       return date.ok();
    };
    if (!validTime(g["started_at"].get<std::string>()) || !validTime(g["ended_at"].get<std::string>())) return false;
-   if (g["source"] == "pinmame" && !text("rom")) return false;
-   if (g.contains("rom") && (!g["rom"].is_string() || g["rom"].get_ref<const std::string&>().empty())) return false;
+   if (!g.contains("rom") || (!g["rom"].is_null() && !text("rom"))) return false;
+   const auto validHash = [&](const char* field) {
+      if (!g.contains(field) || g[field].is_null()) return true;
+      if (!g[field].is_string()) return false;
+      const auto& hash = g[field].get_ref<const std::string&>();
+      return hash.size() == 64 && hash.find_first_not_of("0123456789abcdef") == std::string::npos;
+   };
+   if (!validHash("vpx_hash") || !validHash("rom_hash") || (g["rom"].is_null() && g.contains("rom_hash"))) return false;
    if (!g.contains("duration_ms") || !g["duration_ms"].is_number_integer() || g["duration_ms"].get<int64_t>() < 0) return false;
    if (!g.contains("scores") || !g["scores"].is_array() || g["scores"].empty() || g["scores"].size() > 8) return false;
    unsigned player = 0;

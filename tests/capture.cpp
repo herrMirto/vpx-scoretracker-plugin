@@ -3,6 +3,7 @@
 #undef NDEBUG
 #endif
 // license:GPLv3+
+#include "FileHashes.h"
 #include "GameRecord.h"
 #include "ScoresFileWriter.h"
 #include "ScriptRecorder.h"
@@ -17,7 +18,7 @@ namespace fs = std::filesystem;
 static CompletedGameRecord Game(const fs::path& directory) {
    CompletedGameRecord g;
    g.id = NewGameId(); g.tablePath = PathUtf8(directory / Utf8Path("Café Table.vpx"));
-   g.source = "pinmame"; g.rom = "test";
+   g.rom = "test";
    g.startedUnixMs = 1700000000000; g.endedUnixMs = 1700000000001; g.durationMs = 1;
    g.scores = {0, 9007199254740993LL};
    return g;
@@ -106,29 +107,43 @@ static void Storage(const fs::path& root) {
    assert(Read(legacy / "scores.json") == nlohmann::json::parse("{\"games\":[]}"));
    auto legacyGame = Game(legacy);
    assert(ScoresFileWriter::AppendCompletedGame(legacyGame, &report) && report.savedGames == 1);
-   assert(!report.archivedHistory.empty() && Read(report.archivedHistory) == nlohmann::json::parse("{\"games\":[]}"));
+   assert(report.archivedHistory.empty());
    assert(Read(legacy / "scores.json")["games"].size() == 1);
    auto doc = Read(root / "scores.json");
-   assert(doc["schema_version"] == 1 && doc["games"].size() == 1);
+   assert(doc.size() == 1 && doc["games"].size() == 1);
    assert(doc["games"][0]["table"] == "Café Table.vpx");
    assert(doc["games"][0]["scores"][0]["score"] == 0);
    assert(doc["games"][0]["scores"][1]["score"] == 9007199254740993LL);
-   assert(!doc["games"][0].contains("evidence"));
+   assert(!doc["games"][0].contains("evidence") && !doc["games"][0].contains("source"));
+   assert(doc["games"][0]["rom"] == "test");
+   auto withoutRom = Game(root); withoutRom.rom.clear();
+   const auto original = GameJson(withoutRom);
+   assert(ValidGameJson(original) && original["rom"].is_null() && !original.contains("rom_hash"));
    assert(!doc["games"][0].contains("signature") && !doc["games"][0].contains("shared_game"));
    // Removing a descriptive property must not block histories/journals written
    // by the immediately preceding build, or change any recorded score/id.
    const auto retired = root / "retired-metadata"; fs::create_directory(retired);
    auto previous = Game(retired);
-   auto previousJson = GameJson(previous); previousJson["evidence"] = "retired metadata";
+   auto previousJson = GameJson(previous); previousJson["evidence"] = "retired metadata"; previousJson["source"] = "pinmame";
    Write(retired / "scores.json", nlohmann::json({{"schema_version",1},{"games",{previousJson}}}).dump());
    assert(ScoresFileWriter::AppendCompletedGame(previous, &report) && report.savedGames == 0);
    assert(Read(retired / "scores.json")["games"][0] == GameJson(previous));
-   auto next = Game(retired); auto oldJournal = GameJson(next); oldJournal["evidence"] = "retired metadata";
+   auto next = Game(retired); auto oldJournal = GameJson(next); oldJournal["evidence"] = "retired metadata"; oldJournal["source"] = "pinmame";
    Write(retired / ".scoretracker-pending" / (next.id + ".json"), oldJournal.dump());
    assert(ScoresFileWriter::AppendCompletedGame(next, &report) && report.savedGames == 1);
    const auto cleaned = Read(retired / "scores.json");
-   assert(cleaned["games"].size() == 2);
-   for (const auto& saved : cleaned["games"]) assert(!saved.contains("evidence"));
+   assert(cleaned.size() == 1 && cleaned["games"].size() == 2);
+   for (const auto& saved : cleaned["games"]) assert(!saved.contains("evidence") && !saved.contains("source"));
+   const auto romless = root / "legacy-romless"; fs::create_directory(romless);
+   auto oldScript = GameJson(Game(romless));
+   oldScript.erase("rom"); oldScript.erase("rom_hash"); oldScript.erase("vpx_hash"); oldScript["source"] = "table_script";
+   Write(romless / "scores.json", nlohmann::json({{"schema_version", 1}, {"games", {oldScript}}}).dump());
+   assert(ScoresFileWriter::AppendCompletedGame(Game(romless)));
+   assert(ScoresFileWriter::AppendCompletedGame(Game(romless)));
+   const auto romlessHistory = Read(romless / "scores.json");
+   assert(romlessHistory["games"].size() == 3);
+   assert(romlessHistory["games"][0]["rom"].is_null() && !romlessHistory["games"][0].contains("source"));
+   assert(romlessHistory["games"][0]["scores"] == oldScript["scores"]);
    auto conflict = game; conflict.scores[0] = 99;
    assert(!ScoresFileWriter::AppendCompletedGame(conflict));
    assert(Read(root / "scores.json") == doc);
@@ -159,8 +174,9 @@ static void Storage(const fs::path& root) {
 static void Script(const fs::path& root) {
    ScriptRecorder::Enabled = true; ++ScriptRecorder::Generation;
    int calls = 0; CompletedGameRecord captured;
+   std::string rom;
    ScriptRecorder recorder((root / "Original.vpx").string(), "", ScriptRecorder::Generation,
-      [&](const CompletedGameRecord& g) { captured = g; return ++calls > 1; });
+      [&] { return rom; }, [&](const CompletedGameRecord& g) { captured = g; return ++calls > 1; });
    assert(!recorder.CompleteGame()); assert(recorder.BeginGame(1));
    assert(!recorder.BeginGame(1)); assert(recorder.SetPlayerCount(2));
    assert(!recorder.SetPlayerScore(1, "1.5"));
@@ -171,17 +187,49 @@ static void Script(const fs::path& root) {
    assert(!recorder.CompleteGame()); const auto id = captured.id; const auto ended = captured.endedUnixMs;
    assert(!recorder.SetPlayerScore(2, "7")); // Freeze on completion, including failed storage.
    assert(recorder.CompleteGame()); assert(captured.id == id && captured.endedUnixMs == ended);
-   assert(calls == 2 && !recorder.CompleteGame());
-   assert(recorder.BeginGame(1)); ++ScriptRecorder::Generation;
+   assert(calls == 2 && captured.rom.empty() && !recorder.CompleteGame());
+   rom = "test"; assert(recorder.BeginGame(1)); ++ScriptRecorder::Generation;
    assert(!recorder.SetPlayerScore(1, "123") && !recorder.CompleteGame());
    assert(calls == 2);
+}
+static void Hashes(const fs::path& root) {
+   const auto table = root / "test.vpx";
+   Write(table, "abc");
+   constexpr std::string_view abc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+   assert(Sha256File(table) == abc);
+   assert(Sha256File(root / "missing.vpx").empty());
+   const auto ini = root / "VPinballX.ini";
+   const auto configured = root / "custom";
+   const auto fallback = root / "home-roms";
+   const auto local = root / "pinmame" / "roms";
+   fs::create_directories(local);
+   fs::create_directories(configured / "roms");
+   fs::create_directories(fallback);
+   Write(ini, "[Other]\nPinMAMEPath = ignored\n[Plugin.PinMAME]\nPinMAMEPath = " + PathUtf8(configured) + "\n");
+   Write(fallback / "test.zip", "fallback");
+   Write(configured / "roms" / "test.zip", "custom");
+   Write(local / "TEST.ZIP", "abc");
+   assert(FindRomArchive(table, "test", ini, fallback).filename() == "TEST.ZIP");
+   fs::remove(local / "TEST.ZIP");
+   assert(FindRomArchive(table, "test", ini, fallback) == configured / "roms" / "test.zip");
+   fs::remove(configured / "roms" / "test.zip");
+   assert(FindRomArchive(table, "test", ini, fallback) == fallback / "test.zip");
+   assert(FindRomArchive(table, "../test", ini, fallback).empty());
+   assert(FindRomArchive(table, "missing", ini, fallback).empty());
+
+   auto game = Game(root);
+   game.vpxHash = abc;
+   auto record = GameJson(game);
+   assert(ValidGameJson(record) && record["vpx_hash"] == abc && record["rom_hash"].is_null());
+   record["rom_hash"] = "not-a-digest";
+   assert(!ValidGameJson(record));
 }
 int main(int argc, char** argv) {
    assert(argc >= 2); const fs::path root = argc == 4 ? fs::path(argv[1]) : fs::path(argv[1]) / NewGameId(); fs::create_directories(root);
    if (argc == 4 && std::string(argv[2]) == "append") {
       auto g = Game(root); g.id = argv[3]; return ScoresFileWriter::AppendCompletedGame(g) ? 0 : 1;
    }
-   Lifecycle(); NativeReads(); Storage(root); Script(root);
+   Lifecycle(); NativeReads(); Storage(root); Script(root); Hashes(root);
    fs::remove_all(root);
    std::cout << "PASS: native Controller reader, actual AFM boot replay, coherent-control guard, lifecycle evidence, ignore_scores, exact final values, short games, invalid continuity, resets, zero scores, journals, idempotency, malformed histories, script contract\n";
 }

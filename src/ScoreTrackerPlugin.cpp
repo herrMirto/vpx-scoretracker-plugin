@@ -1,5 +1,6 @@
 // license:GPLv3+
 #include "common.h"
+#include "FileHashes.h"
 #include "NotificationOverlay.h"
 #include "ScoresFileWriter.h"
 #include "ScriptRecorder.h"
@@ -7,7 +8,9 @@
 #include "plugins/ControllerPlugin.h"
 #include "plugins/PluginStrings.h"
 #include "plugins/VPXPlugin.h"
+#include <cstdlib>
 #include <deque>
+#include <future>
 #include <map>
 #include <memory>
 #include <set>
@@ -25,6 +28,10 @@ static std::unique_ptr<Controllers> controllers;
 static std::unique_ptr<StateSources> stateSources;
 static bool stopping = false, tableActive = false;
 static std::string cachedTablePath;
+using HashJob = std::shared_future<std::string>;
+static HashJob vpxHash;
+static std::map<std::string, HashJob> romHashes;
+static std::filesystem::path activeIni, defaultRomFolder;
 static NotificationOverlay scoreSavedOverlay;
 static std::deque<std::string> pendingNotices;
 static std::set<std::string> announcedNotices, receivedResults;
@@ -43,6 +50,50 @@ static std::string TablePath() {
    VPXTableInfo info{}; vpxApi->GetTableInfo(&info);
    cachedTablePath = PluginStrings::PathToUTF8(PluginStrings::PathFromNative(info.path));
    return cachedTablePath;
+}
+static HashJob StartHash(auto work) {
+   try {
+      return std::async(std::launch::async, std::move(work)).share();
+   } catch (const std::exception& error) {
+      LOGW("Unable to start file hash: %s", error.what());
+      return {};
+   }
+}
+static std::string HashValue(const HashJob& job) {
+   try {
+      return job.valid() ? job.get() : std::string{};
+   } catch (const std::exception& error) {
+      LOGW("Unable to compute file hash: %s", error.what());
+      return {};
+   }
+}
+static void PrepareRomHash(const std::string& rom) {
+   if (!tableActive || rom.empty() || romHashes.contains(rom)) return;
+   romHashes.emplace(rom, StartHash([table = Utf8Path(TablePath()), rom, ini = activeIni, fallback = defaultRomFolder] {
+      return Sha256File(FindRomArchive(table, rom, ini, fallback));
+   }));
+}
+static void PrepareTableHashes(const std::filesystem::path& table) {
+   activeIni.clear();
+   if (vpxApi && vpxApi->GetVpxInfo) {
+      VPXInfo info{};
+      vpxApi->GetVpxInfo(&info);
+      const auto prefs = PluginStrings::PathFromNative(info.prefPath);
+      const auto app = PluginStrings::PathFromNative(info.path);
+      std::error_code error;
+      if (!prefs.empty() && std::filesystem::is_regular_file(prefs / "VPinballX.ini", error))
+         activeIni = prefs / "VPinballX.ini";
+      else if (!app.empty())
+         activeIni = app / "VPinballX.ini";
+   }
+#ifdef _WIN32
+   const auto userHome = PluginStrings::PathFromNative(std::getenv("USERPROFILE"));
+#else
+   const auto userHome = PluginStrings::PathFromNative(std::getenv("HOME"));
+#endif
+   defaultRomFolder = userHome.empty() ? std::filesystem::path{} : userHome / ".pinmame" / "roms";
+   vpxHash = StartHash([table] { return Sha256File(table); });
+   for (const auto& [endpoint, machine] : machines) PrepareRomHash(machine.game.substr(9));
 }
 static std::string OutputPath() {
    return PluginStrings::PathToUTF8(PluginStrings::PathFromUTF8OrNative(outputFolder_Val));
@@ -82,6 +133,15 @@ static bool Save(const CompletedGameRecord& record) {
    }
    return true;
 }
+static bool SaveNew(CompletedGameRecord record) {
+   record.vpxHash = HashValue(vpxHash);
+   if (!record.rom.empty()) {
+      PrepareRomHash(record.rom);
+      if (const auto job = romHashes.find(record.rom); job != romHashes.end())
+         record.romHash = HashValue(job->second);
+   }
+   return Save(record);
+}
 static void RetryDirectory(const std::filesystem::path& directory) {
    StorageReport report;
    const bool recovered = ScoresFileWriter::RetryPending(directory, &report);
@@ -104,7 +164,8 @@ static void ControllersChanged() {
    controllers->With([&](const std::vector<ControllerDef>& entries) {
       for (const auto& controller : entries) {
          const std::string game = controller.gameId ? controller.gameId : "";
-         if (!game.starts_with("pinmame::")) continue;
+         if (!game.starts_with("pinmame::") || game.size() == 9) continue;
+         PrepareRomHash(game.substr(9));
          const auto found = machines.find(controller.endpointId);
          current.emplace(controller.endpointId, found != machines.end() && found->second.game == game
             ? found->second : Machine {game, {}});
@@ -131,7 +192,7 @@ static void OnFrame(unsigned, void*, void*) {
                   static_cast<long long>(sample.players), static_cast<long long>(sample.ball));
             if (record) {
                LOGI("Native game ended: game=%s, players=%u, explicit game_over observed", machine.game.c_str(), unsigned(record->scores.size()));
-               Save(*record);
+               SaveNew(*record);
             } else if (wasActive && !machine.capture.Active())
                LOGW("Native game discarded after an invalid state or restart: game=%s", machine.game.c_str());
          }
@@ -147,6 +208,7 @@ static void OnTableStart(unsigned, void*, void*) {
    tableActive = true; cachedTablePath.clear(); ScriptRecorder::Enabled = true;
    for (auto& [endpoint, machine] : machines) machine.capture.Reset();
    const auto output = OutputPath(), table = TablePath();
+   PrepareTableHashes(Utf8Path(table));
    const auto directory = output.empty() ? Utf8Path(table).parent_path() : Utf8Path(output);
    StorageReport report;
    if (!ScoresFileWriter::CheckHistory(directory, &report))
@@ -158,6 +220,7 @@ static void OnTableEnd(unsigned, void*, void*) {
    scoreSavedOverlay.Hide();
    for (auto& [endpoint, machine] : machines) machine.capture.Reset();
    Retry(0, nullptr, nullptr);
+   romHashes.clear(); vpxHash = {};
    LOGI("Table score summary: received=%u, saved=%u, memory_pending=%u",
       unsigned(receivedResults.size()), unsigned(savedGames), unsigned(pendingRecords.size()));
    if (receivedResults.empty()) LOGW("No completed game observed; closing the table does not create a score record");
@@ -171,7 +234,7 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginLoad(uint32_t sessionId, const MsgP
    pendingNotices.clear(); announcedNotices.clear(); receivedResults.clear(); savedGames = 0;
    machines.clear(); outputDirectories.clear(); pendingRecords.clear(); cachedTablePath.clear();
    LPISetup(endpointId, msgApi);
-   LOGI("ScoreTracker build: native-controller-capture-r1; public Controller API; no PinMAME patch or ROM filesystem path");
+   LOGI("ScoreTracker build: native-controller-capture-r1; public Controller API; no PinMAME patch");
    msgApi->RegisterSetting(endpointId, &outputFolder); msgApi->RegisterSetting(endpointId, &notifications);
    msgApi->BroadcastMsg(endpointId, getVpxId = msgApi->GetMsgID(VPXPI_NAMESPACE, VPXPI_MSG_GET_API), &vpxApi);
    msgApi->BroadcastMsg(endpointId, getScriptId = msgApi->GetMsgID(SCRIPTPI_NAMESPACE, SCRIPTPI_MSG_GET_API), &scriptApi);
@@ -184,7 +247,9 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginLoad(uint32_t sessionId, const MsgP
       const auto table = TablePath(), output = OutputPath();
       const auto directory = output.empty() ? Utf8Path(table).parent_path() : Utf8Path(output);
       if (!directory.empty()) { outputDirectories.insert(directory); RetryDirectory(directory); }
-      return new ScriptRecorder(table, output, ScriptRecorder::Generation, Save);
+      return new ScriptRecorder(table, output, ScriptRecorder::Generation, [] {
+         return machines.size() == 1 ? machines.begin()->second.game.substr(9) : std::string{};
+      }, SaveNew);
    });
    controllers = std::make_unique<Controllers>(msgApi, endpointId, CTLPI_CONTROLLERS_GET_MSG,
       CTLPI_CONTROLLERS_ON_CHG_MSG, nullptr, nullptr, ControllersChanged);
@@ -207,6 +272,7 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginUnload() {
    stopping = true; tableActive = false;
    scoreSavedOverlay.Hide();
    Retry(0, nullptr, nullptr);
+   romHashes.clear(); vpxHash = {};
    if (!pendingRecords.empty()) LOGE("Unloading with %u completed results not confirmed saved; inspect the pending journal and preceding errors", unsigned(pendingRecords.size()));
    ScriptRecorder::Enabled = false; ++ScriptRecorder::Generation;
    if (scriptApi) UnregisterRecorder(scriptApi);

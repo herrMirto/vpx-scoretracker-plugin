@@ -8,7 +8,8 @@ using SaveGame = std::function<bool(const CompletedGameRecord&)>;
 class ScriptRecorder final {
 public:
    PSC_IMPLEMENT_REFCOUNT()
-   ScriptRecorder(std::string table, std::string output, uint64_t generation, SaveGame save);
+   ScriptRecorder(std::string table, std::string output, uint64_t generation,
+      std::function<std::string()> resolveRom, SaveGame save);
    bool BeginGame(int players);
    bool SetPlayerCount(int players);
    bool SetPlayerScore(int player, const std::string& score);
@@ -19,6 +20,7 @@ public:
 private:
    bool Current() const;
    CompletedGameRecord m_record;
+   std::function<std::string()> m_resolveRom;
    SaveGame m_save;
    uint64_t m_generation;
    int64_t m_startedMono = 0;

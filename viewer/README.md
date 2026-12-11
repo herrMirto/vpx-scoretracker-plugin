@@ -1,7 +1,7 @@
 # ScoreTracker Desktop Viewer
 
 The desktop Viewer is an Electron application. Both the backend and interface
-are TypeScript. It reads the plugin's `schema_version: 1` histories and displays
+are TypeScript. It reads the plugin's `scores.json` histories and displays
 local games, player scores and read-only machine high scores from NVRAM.
 Choose the tables folder and, for NVRAM discovery, the existing VPX location.
 The Viewer does not install plugins, move VPX, sign games or upload scores.

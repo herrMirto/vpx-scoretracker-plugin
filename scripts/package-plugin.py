@@ -20,7 +20,7 @@ version=(ROOT/'VERSION').read_text(encoding='utf-8').strip()
 output=ROOT/'dist'/f'scoretracker-plugin-{version}-{args.platform}.zip'
 output.parent.mkdir(exist_ok=True)
 # Allowlist: user histories, preferences and private keys must never enter a release.
-files=[stage/'plugin.cfg',stage/module,stage/'README.txt',stage/'CAPTURE-CONTRACT.md',*sorted((stage/'licenses').glob('*')),*sorted((stage/'schema').glob('*.json')),*sorted((stage/'examples').glob('*'))]
+files=[stage/'plugin.cfg',stage/module,stage/'README.txt',stage/'CAPTURE-CONTRACT.md',*sorted((stage/'licenses').glob('*')),*sorted((stage/'examples').glob('*'))]
 revisions=ROOT/'third-party/include/revisions.txt'
 with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
  for file in files:

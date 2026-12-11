@@ -60,11 +60,21 @@ startup/self-test and an old display score do not generate a completed record.
 
 ## JSON and storage
 
-schema/scores.schema.json defines schema_version=1. ROM is an identifier, never a
-filesystem path. The source field identifies the producer. No descriptive
-implementation metadata is written per game. Preserve exact signed 64-bit
-scores and zeros; readers in JavaScript need an integer-preserving parser for
-large values. Duration is metadata, not a completion criterion.
+The root object contains a `games` array. Every new game records a table
+filename, stable id, UTC timestamps, duration in milliseconds and ordered
+player scores. The `rom` field holds the active PinMAME identifier or is null
+for an original table without a ROM. Preserve exact signed 64-bit scores and
+zeros. JavaScript readers need an integer-preserving parser for large values.
+Duration is informational.
+
+`vpx_hash` is the SHA-256 of the opened VPX file. For a game with a ROM,
+`rom_hash` is the SHA-256 of the matching ZIP, not a digest of the ROM
+files actually loaded by the emulator. The search checks the table's
+`pinmame/roms`, the `roms` subfolder under `[Plugin.PinMAME] PinMAMEPath`
+from the standard VPX INI in its preferences or application folder, then
+`~/.pinmame/roms`. An unavailable hash is null. Original tables omit
+`rom_hash`. Hash calculation runs once per table session and ROM name.
+No hashes are backfilled into previous games.
 
 Writes use a process lock, durable journal, fsynced atomic replacement and
 idempotent record ids. Native failed results remain in memory for retry and are
@@ -72,12 +82,13 @@ journaled before history validation whenever possible. ScoreTracker/RetryPending
 table close and plugin unload retry completed results only. No pending journals
 means no recovery attempt or misleading pending-game error.
 
-The recognizable legacy root {"games":[...]} is archived byte-for-byte under a
-unique scores.legacy-*.json filename during the first actual completed write,
-then a fresh v1 history is created. No old game is migrated or retroactively
-certified. Other incompatible or corrupt files remain untouched. Notifications
-use live VPX UI; after table shutdown only logs are possible.
+Prior versioned histories and pending journals are read without loss of scores
+or ids. The next successful write strips retired metadata. Older scripted rows
+with no recorded ROM retain their scores and use `rom: null`. Recognizable
+experimental histories are archived byte-for-byte on the first completed write.
+Incompatible or corrupt files remain untouched. After table shutdown only
+logs are possible.
 
-Scripted tables may use ScoreTracker.Recorder: explicit BeginGame, every final
+Table scripts may use ScoreTracker.Recorder: explicit BeginGame, every final
 player score, then CompleteGame. Incomplete script games expire at table end;
 failed records retain their id and values for retry.

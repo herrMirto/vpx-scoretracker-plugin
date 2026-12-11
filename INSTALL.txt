@@ -23,15 +23,16 @@ Lifecycle controls are read before and after scores; a detected transition rejec
 that observation. This does not certify ROM-specific final-bonus ordering or every
 possible restart. See CAPTURE-CONTRACT.md for the exact guarantees and limits.
 
-Scripted tables can explicitly use ScoreTracker.Recorder at real start/end points;
-see examples/table-recorder.vbs. Ordinary B2S display changes are not completion.
+Table scripts can use ScoreTracker.Recorder at real start/end points.
+See examples/table-recorder.vbs. Ordinary B2S display changes are not completion.
 
 Storage failures retain completed records in memory and, where possible, durable
 .scoretracker-pending/ files. Retry occurs at table close, plugin unload and the
 ScoreTracker/RetryPending:1 message. Failed saves are notified while UI is alive.
 At shutdown VPX has destroyed its UI, so the result is logged.
 
-An old experimental {"games":[...]} history is preserved byte-for-byte by renaming
-it to scores.legacy-<unique-id>.json at the first completed-game write, then a new
-v1 scores.json is created. Old records are not migrated or certified. Malformed
-histories and other schema versions are left untouched and report a failure.
+Prior histories and pending games remain readable. The next successful write
+removes the retired metadata; older scripted games with no recorded ROM retain
+their scores with rom set to null. Recognizable experimental histories are
+archived byte-for-byte as scores.legacy-<unique-id>.json. Malformed or unknown
+formats are left untouched and report a failure.

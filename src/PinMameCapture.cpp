@@ -138,7 +138,6 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
       if (s.players != players || int64_t(s.scores.size()) < players) { Reset(); return {}; }
       CompletedGameRecord record;
       record.id = NewGameId(); record.tablePath = table; record.outputPath = output; record.rom = rom;
-      record.source = "pinmame";
       record.startedUnixMs = startUnix; record.endedUnixMs = endUnix; record.durationMs = endMono - startMono;
       record.scores.assign(s.scores.begin(), s.scores.begin() + players);
       Reset(); ready = true;
