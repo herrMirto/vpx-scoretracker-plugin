@@ -13,11 +13,15 @@ const data = await mkdtemp(join(tmpdir(), 'scoretracker-desktop-'));
 const tables = join(data, 'Tables');
 await mkdir(tables);
 const fixture = JSON.parse(await readFile(new URL('../../examples/completed-game.json', import.meta.url), 'utf8'));
-const originalId = fixture.games[0].id;
+const originalTable = fixture.games[0];
+originalTable.table = 'Original Table.vpx';
+originalTable.rom = null;
+delete originalTable.rom_hash;
+const originalId = originalTable.id;
 fixture.games.push(...[0, 200, 400, 100, 600, 500].map((score, index) => ({
   id: (index + 1).toString(16).padStart(32, '0'), table: 'Attack from Mars.vpx', rom: 'afm_113b',
   started_at: '2026-11-18T10:00:00.000Z', ended_at: `2026-11-18T10:0${index + 1}:00.000Z`, duration_ms: 60000,
-  source: 'pinmame', scores: [{player: 1, score}],
+  scores: [{player: 1, score}],
 })));
 const fixtureText = JSON.stringify(fixture);
 await writeFile(join(tables, 'scores.json'), fixtureText);

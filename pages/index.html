@@ -31,7 +31,7 @@
     </section>
     <section class="download" id="download" aria-labelledby="download-title">
       <h1 id="download-title">Download</h1>
-      <p class="intro">The plugin and desktop Viewer are separate ZIP downloads.</p>
+      <p class="intro"><a href="#install">Install both from the command line</a> or download the individual ZIPs below.</p>
       <div class="download-heading">
         <span id="release-status" role="status" aria-live="polite">Checking latest release…</span>
         <a href="https://github.com/herrMirto/vpx-scoretracker-plugin/releases">All releases</a>
@@ -64,7 +64,24 @@
       </div>
       <noscript><p class="download-fallback">Download links open the latest GitHub release.</p></noscript>
     </section>
-    <section class="install" id="install" aria-label="Install">
+    <section class="install" id="install" aria-labelledby="install-title">
+      <header class="section-heading"><h2 id="install-title">Install from the command line</h2></header>
+      <p class="intro">Open VPX once to create its preferences file, then close VPX and the Viewer before running the installer. It checks the SHA-256 of both downloads, enables the plugin and prints the command to open the Viewer.</p>
+      <div class="install-grid">
+        <article class="install-card">
+          <h3>macOS (Apple silicon) and Linux (x86-64)</h3>
+          <pre class="install-command"><code>curl -fsSL https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.sh | bash</code></pre>
+          <p class="note">On Linux, install <code>curl</code>, <code>unzip</code> and <code>sha256sum</code> first.</p>
+        </article>
+        <article class="install-card">
+          <h3>Windows (x64, PowerShell)</h3>
+          <pre class="install-command"><code>&amp; ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri 'https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.ps1')))</code></pre>
+        </article>
+      </div>
+      <p class="note">Both scripts install the latest published release for your user and keep backups of the files they replace. For a specific release or a custom VPX preferences path, see the <a href="https://github.com/herrmirto/vpx-scoretracker-plugin#install-from-the-command-line">installer options</a>.</p>
+    </section>
+    <section class="install" aria-labelledby="manual-install-title">
+      <header class="section-heading"><h2 id="manual-install-title">Install from ZIPs</h2></header>
       <div class="install-grid">
         <article class="install-card">
           <h3>Install Plugin</h3>

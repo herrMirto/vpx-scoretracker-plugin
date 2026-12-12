@@ -8,11 +8,15 @@ ScoreTracker — native VPX score capture
 4. The PinMAME host must expose decoded game states for the ROM. ScoreTracker
    discovers their hierarchical paths, formats and explicit Player N labels.
    It requires game_over, player_count, current_player, current_ball and scores.
+   For Williams System 7, use a VPX build that bundles the PinMAME banked-RAM
+   fix (PinMAME b34237d or a build containing it). VPX 10.9.0 beta revision
+   7267 bundles the fix and the standard memory maps.
 5. Start and complete a game. A compact SDL popup confirms a durable save for three seconds when the playfield supports SDL popups.
    scores.json is beside the table unless OutputFolder is configured.
 
-Capture is event driven. There are no sleeps, score-stability windows, minimum
-play times or exit-score fallbacks. An observed idle state precedes ball-1 play.
+While the table is active, ScoreTracker polls PinMAME's decoded game states
+once per VPX frame. There are no sleeps, score-stability windows, minimum play
+times or exit-score fallbacks. An observed idle state precedes ball-1 play.
 When configured ball_count is exposed, completion also requires observed play on
 that final ball by the final participant. Pending extra balls prevent completion.
 Closing the table or losing the state source discards open games. Changed Games

@@ -5,6 +5,39 @@ plus a small desktop Viewer for those files. The plugin runs independently of
 the Viewer. No PinMAME patch, separate PinMAME build, ROM path, signing key or
 upload service is required.
 
+## Install from the command line
+
+Close VPX and ScoreTracker Viewer before running the installer. Open VPX once
+first so it creates its preferences file. The installer uses the latest
+published GitHub release, validates the SHA-256 of both ZIPs, enables
+ScoreTracker in the VPX INI, and prints the command to open the Viewer.
+It installs for your user, keeps backups of the files it replaces, and preserves
+existing score histories.
+
+**macOS (Apple silicon) and Linux (x86-64)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.sh | bash
+```
+
+On Linux, the installer requires `curl`, `unzip` and `sha256sum`.
+
+**Windows (x64, PowerShell)**
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri 'https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.ps1')))
+```
+
+You can also download and run [install.sh](install.sh) or [install.ps1](install.ps1)
+locally. Use `--version` or `-Version` to select a published tag such as `v0.1.25`.
+For a custom VPX installation, pass `--vpx-prefs` or `-VpxPrefs` with the directory
+that should contain the `plugins` folder. If VPX uses a separate INI file, pass
+`--vpx-ini` or `-VpxIni` too.
+
+VPX checks its application plugins directory before its user plugins directory.
+If you previously installed ScoreTracker directly next to VPX or in the macOS
+VPX app bundle, remove that copy so VPX loads the new user installation.
+
 ## Plugin
 
 Extract the plugin ZIP into the existing VPX plugins directory and enable it:

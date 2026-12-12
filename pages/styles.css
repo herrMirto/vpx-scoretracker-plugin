@@ -56,6 +56,7 @@ ol { margin: 12px 0; padding-left: 23px; }
 li { padding-left: 4px; margin-bottom: 10px; }
 pre { margin: 14px 0; padding: 16px 18px; overflow-x: auto; color: #eee; background: #1a1a1a; border-radius: 6px; line-height: 1.5; }
 pre code { font-size: 17px; }
+.install-command { white-space: pre-wrap; overflow-wrap: anywhere; }
 p code, li code, dd code { padding: 2px 4px; background: #e8e8e8; border-radius: 3px; overflow-wrap: anywhere; }
 .paths { margin: 14px 0; }
 .paths dt { font-size: 17px; font-weight: 650; margin-top: 8px; }

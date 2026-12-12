@@ -7,10 +7,13 @@ patch, rebuild PinMAME, link libpinmame directly, locate ROM files or load maps.
 ## Native PinMAME input
 
 Controller/GetControllers:1 identifies endpoints and pinmame::ROM-or-alias ids.
-Controller/GetStateSrc:1 supplies typed getters. Controller/OnStateSrcChanged:1
-invalidates borrowed state definitions. All getter calls occur inside the official
-CtrlItemConsumer.With scope on active VPX/OnPrepareFrame:1 events. No getters or
-live-game VPX API calls occur after OnGameEnd or before OnGameStart.
+Controller/GetStateSrc:1 supplies typed getters. ScoreTracker polls those getters
+once per VPX/OnPrepareFrame:1 while the table is active. Each poll reads the ROM
+lifecycle fields, the scores, and then the lifecycle fields again. The getters
+run inside CtrlItemConsumer.With to keep borrowed state definitions valid.
+Controller/OnStateSrcChanged:1 refreshes the list of definitions when sources
+change. No getters or live-game VPX API calls occur after OnGameEnd or before
+OnGameStart.
 
 Only unambiguous game_state paths are used. Explicit Player N labels determine
 player order, not enumeration order. Required fields: game_over, player_count,
@@ -31,8 +34,8 @@ provide additional guards. A missing map/required field cannot manufacture a gam
 4. Accept an explicit game_over state after observed active play. If ball_count
    exists, the final configured ball must have been observed, played by the final
    participant. Earlier-ball game_over pulses do not finalize. Extra balls pending
-   prevent completion. Wait for ignore_scores to clear through a state change,
-   never through elapsed time; a new start discards the unfinished result.
+   prevent completion. Wait for a poll that observes ignore_scores cleared. A
+   new start discards the unfinished result.
 5. Copy participant scores exactly. Never select maxima or infer a game from an
    increasing/stable display. A completed zero-point score is valid. Record the
    event timestamps and monotonic duration for information only.

@@ -1,0 +1,258 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+repo_url=https://github.com/herrmirto/vpx-scoretracker-plugin
+
+fail() {
+    printf 'ScoreTracker: %s\n' "$*" >&2
+    exit 1
+}
+
+usage() {
+    cat <<'HELP'
+Usage: bash install.sh [--version VERSION] [--vpx-prefs DIR] [--vpx-ini FILE]
+
+Install the ScoreTracker plugin and Viewer for the current user.
+The default version is the latest published GitHub release.
+Use --vpx-prefs for a custom VPX preferences folder and --vpx-ini for a custom INI.
+Close VPX and ScoreTracker Viewer before installing.
+HELP
+}
+
+version=
+prefs=
+ini=
+while (( $# )); do
+    case "$1" in
+        -h|--help) usage; exit 0 ;;
+        --version|--vpx-prefs|--vpx-ini)
+            (( $# >= 2 )) && [[ -n "$2" ]] || fail "Missing value for $1."
+            case "$1" in
+                --version) version=$2 ;;
+                --vpx-prefs) prefs=$2 ;;
+                --vpx-ini) ini=$2 ;;
+            esac
+            shift 2
+            ;;
+        *) fail "Unknown option $1. See --help." ;;
+    esac
+done
+
+case "$(uname -s):$(uname -m)" in
+    Darwin:arm64)
+        platform=macos-arm64
+        prefs_root="$HOME/Library/Application Support/VPinballX"
+        viewer="$HOME/Applications/ScoreTracker.app"
+        viewer_entry=Contents/MacOS/ScoreTracker
+        library=plugin-scoretracker.dylib
+        ;;
+    Linux:x86_64)
+        platform=linux-x64
+        prefs_root="${XDG_DATA_HOME:-$HOME/.local/share}/VPinballX"
+        viewer="$HOME/.local/opt/scoretracker-viewer"
+        viewer_entry=scoretracker-viewer
+        library=plugin-scoretracker.so
+        ;;
+    *) fail 'Release archives are available for Apple silicon and Linux x86-64.' ;;
+esac
+
+command -v curl >/dev/null || fail 'Install curl and try again.'
+if [[ "$platform" == macos-arm64 ]]; then
+    command -v ditto >/dev/null && command -v shasum >/dev/null \
+        || fail 'Install ditto and shasum and try again.'
+else
+    command -v unzip >/dev/null && command -v sha256sum >/dev/null \
+        || fail 'Install unzip and sha256sum and try again.'
+fi
+
+if [[ -z "$prefs" ]]; then
+    matches=0
+    for folder in "$prefs_root"/*; do
+        [[ "${folder##*/}" =~ ^[0-9]+\.[0-9]+$ ]] || continue
+        if [[ -d "$folder" && ( -f "$folder/VPinballX.ini" || -n "$ini" ) ]]; then
+            prefs=$folder
+            matches=$((matches + 1))
+        fi
+    done
+    (( matches <= 1 )) || fail "Multiple VPX preferences folders under $prefs_root. Use --vpx-prefs."
+    if [[ -z "$prefs" && ( -f "$prefs_root/VPinballX.ini" || ( -d "$prefs_root" && -n "$ini" ) ) ]]; then
+        prefs=$prefs_root
+    fi
+fi
+[[ -n "$prefs" && -d "$prefs" ]] || fail 'VPX preferences folder not found. Open VPX once or use --vpx-prefs.'
+prefs=$(cd -- "$prefs" && pwd -P)
+ini=${ini:-"$prefs/VPinballX.ini"}
+[[ "$ini" == /* ]] || ini="$PWD/$ini"
+[[ -f "$ini" && ! -L "$ini" ]] || fail "Use --vpx-ini to point to an existing VPX INI file: $ini"
+
+if [[ -z "$version" ]]; then
+    release=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$repo_url/releases/latest") \
+        || fail 'Could not resolve the latest GitHub release.'
+    [[ "$release" == "$repo_url/releases/tag/"* ]] || fail 'Unexpected latest release URL.'
+    version=${release##*/}
+fi
+tag="v${version#v}"
+[[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Invalid release version: $version"
+version=${tag#v}
+
+temp=$(mktemp -d "${TMPDIR:-/tmp}/scoretracker-install.XXXXXX")
+lock=
+committed=0
+count=0
+stages=()
+targets=()
+installing=()
+exists() { [[ -e "$1" || -L "$1" ]]; }
+
+cleanup() {
+    local status=$? index stage target
+    trap - EXIT
+    set +e
+    for (( index=count - 1; index >= 0; index-- )); do
+        stage=${stages[index]}
+        target=${targets[index]}
+        if (( ! committed )) && [[ "${installing[index]}" == yes ]] && ! exists "$stage/new"; then
+            if ! mv "$target" "$stage/new"; then
+                printf 'Could not roll back %s. Check %s.\n' "$target" "$stage" >&2
+                continue
+            fi
+        fi
+        if (( ! committed )) && exists "$stage/previous"; then
+            if ! mv "$stage/previous" "$target"; then
+                printf 'Could not restore %s. Backup: %s/previous\n' "$target" "$stage" >&2
+                continue
+            fi
+        fi
+        if exists "$stage/previous"; then
+            printf 'Backup: %s/previous\n' "$stage"
+        else
+            rm -rf "$stage"
+        fi
+    done
+    [[ -z "$lock" ]] || rmdir "$lock"
+    rm -rf "$temp"
+    exit "$status"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+download() {
+    local asset=$1 expected actual url
+    url="$repo_url/releases/download/$tag/$asset"
+    curl -fsSL "$url" -o "$temp/$asset" || fail "Could not download $asset for $tag."
+    curl -fsSL "$url.sha256" -o "$temp/$asset.sha256" || fail "Missing checksum for $asset."
+    expected=$(awk 'NR == 1 { print tolower($1) }' "$temp/$asset.sha256")
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || fail "Invalid checksum for $asset."
+    if [[ "$platform" == macos-arm64 ]]; then
+        actual=$(shasum -a 256 < "$temp/$asset")
+    else
+        actual=$(sha256sum < "$temp/$asset")
+    fi
+    [[ "${actual%% *}" == "$expected" ]] || fail "SHA-256 mismatch for $asset."
+}
+
+plugin_asset="scoretracker-plugin-$version-$platform.zip"
+viewer_asset="scoretracker-viewer-$version-$platform.zip"
+printf 'Downloading ScoreTracker %s for %s...\n' "$version" "$platform"
+download "$plugin_asset"
+download "$viewer_asset"
+
+mkdir "$temp/plugin" "$temp/viewer"
+if [[ "$platform" == macos-arm64 ]]; then
+    ditto -x -k "$temp/$plugin_asset" "$temp/plugin"
+    ditto -x -k "$temp/$viewer_asset" "$temp/viewer"
+    viewer_source="$temp/viewer/ScoreTracker.app"
+else
+    unzip -q "$temp/$plugin_asset" -d "$temp/plugin"
+    unzip -q "$temp/$viewer_asset" -d "$temp/viewer"
+    viewer_source="$temp/viewer/ScoreTracker"
+fi
+plugin_source="$temp/plugin/scoretracker"
+[[ -f "$plugin_source/plugin.cfg" && -f "$plugin_source/$library" ]] || fail 'Invalid plugin archive layout.'
+[[ -x "$viewer_source/$viewer_entry" ]] || fail 'Invalid Viewer archive layout or executable permissions.'
+
+viewer_parent=$(dirname "$viewer")
+mkdir -p "$viewer_parent" "$prefs/plugins"
+lock_path="$viewer_parent/.scoretracker-install.lock"
+mkdir "$lock_path" || fail "An installation may already be in progress. Check $lock_path."
+lock=$lock_path
+
+# Keep staged items and backups on the destination filesystem for atomic renames.
+stage_item() {
+    local target=$1
+    stage=$(mktemp -d "$2/.scoretracker-install.XXXXXX")
+    stages[count]=$stage
+    targets[count]=$target
+    installing[count]=no
+    count=$((count + 1))
+}
+
+stage_item "$prefs/plugins/scoretracker" "$prefs/plugins"
+cp -R "$plugin_source" "$stage/new"
+stage_item "$viewer" "$viewer_parent"
+if [[ "$platform" == macos-arm64 ]]; then
+    ditto "$viewer_source" "$stage/new"
+else
+    cp -R "$viewer_source" "$stage/new"
+fi
+
+stage_item "$ini" "$(dirname "$ini")"
+cp -p "$ini" "$stage/new"
+LC_ALL=C awk '
+    function enable() { if (in_plugin && !has_enable) print "Enable = 1" ending }
+    {
+        line = $0
+        sub(/\r$/, "", line)
+        if (NR == 1) {
+            ending = ($0 ~ /\r$/ ? "\r" : "")
+            sub(/^\357\273\277/, "", line)
+        }
+        key = tolower(line)
+        if (key ~ /^[ \t]*\[/) {
+            enable()
+            in_plugin = key ~ /^[ \t]*\[[ \t]*plugin\.scoretracker[ \t]*\][^];]*(;.*)?$/
+            if (in_plugin) found = 1
+            has_enable = 0
+        }
+        if (in_plugin && match(key, /^[ \t]*enable[ \t]*=[ \t]*/)) {
+            prefix = substr($0, 1, RLENGTH)
+            value = substr(line, RLENGTH + 1)
+            eol = ($0 ~ /\r$/ ? "\r" : "")
+            if (match(value, /;.*/)) print substr(value, RSTART) eol
+            print prefix "1" eol
+            has_enable = 1
+        } else {
+            print $0
+        }
+    }
+    END {
+        enable()
+        if (!found) {
+            if (NR) print ending
+            print "[Plugin.ScoreTracker]" ending
+            print "Enable = 1" ending
+        }
+    }
+' "$ini" > "$stage/new"
+
+for (( index=0; index<count; index++ )); do
+    stage=${stages[index]}
+    target=${targets[index]}
+    if [[ "$target" == "$ini" ]] && cmp -s "$ini" "$stage/new"; then
+        continue
+    fi
+    if exists "$target"; then
+        mv "$target" "$stage/previous"
+    fi
+    installing[index]=yes
+    mv "$stage/new" "$target"
+done
+committed=1
+
+printf 'Plugin: %s\nVPX INI: %s\n' "$prefs/plugins/scoretracker" "$ini"
+if [[ "$platform" == macos-arm64 ]]; then
+    printf 'Open the Viewer with: open %q\n' "$viewer"
+else
+    printf 'Open the Viewer with: %q\n' "$viewer/$viewer_entry"
+fi
