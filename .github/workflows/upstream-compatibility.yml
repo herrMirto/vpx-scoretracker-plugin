@@ -40,8 +40,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: npm --prefix companion ci
-      - run: npm --prefix companion run test:maps
+      - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Build Viewer core tests
+        run: |
+          bash platforms/linux-x64/external.sh
+          bash viewer/stage-dependencies.sh
+          npm --prefix companion ci
+          npm --prefix companion run build
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSCORETRACKER_BUILD_VIEWER=ON
+          cmake --build build --target viewer-tests --parallel
+      - run: build/viewer/viewer-tests examples/completed-game.json
         env:
           SCORETRACKER_MAPS_ROOT: ${{ github.workspace }}/upstream-maps
       - run: git -C upstream-maps rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"

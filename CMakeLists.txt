@@ -34,7 +34,7 @@ if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third-party/include/plugins/VPXPlugin
    message(FATAL_ERROR "VPX SDK missing; run platforms/<platform>/external.sh first")
 endif()
 set(SCORETRACKER_SOURCES
-   src/ScoreTrackerPlugin.cpp src/GameRecord.cpp src/ScriptRecorder.cpp src/ScoresFileWriter.cpp
+   src/ScoreTrackerPlugin.cpp src/GameRecord.cpp src/ScriptRecorder.cpp src/ScoresFileWriter.cpp src/HistoryFile.cpp src/HistoryFile.h
    src/common.h src/GameRecord.h src/ScriptRecorder.h src/ScoresFileWriter.h
    src/PinMameCapture.cpp src/PinMameCapture.h
    src/NotificationOverlay.cpp src/NotificationOverlay.h
@@ -87,11 +87,12 @@ endif()
 
 if(PLATFORM STREQUAL "")
    include(CTest)
+   option(SCORETRACKER_BUILD_VIEWER "Build the native ScoreTracker Viewer (needs viewer/stage-dependencies.sh and companion/dist)" OFF)
 else()
    option(BUILD_TESTING "Build replay tests with a cross toolchain" OFF)
 endif()
 if(BUILD_TESTING)
-   add_executable(capture-tests tests/capture.cpp src/GameRecord.cpp src/ScoresFileWriter.cpp src/ScriptRecorder.cpp src/PinMameCapture.cpp src/FileHashes.cpp)
+   add_executable(capture-tests tests/capture.cpp src/GameRecord.cpp src/ScoresFileWriter.cpp src/HistoryFile.cpp src/ScriptRecorder.cpp src/PinMameCapture.cpp src/FileHashes.cpp)
    target_include_directories(capture-tests PRIVATE src third-party/include)
    target_link_libraries(capture-tests PRIVATE Threads::Threads)
    add_test(NAME capture-and-storage COMMAND capture-tests "${CMAKE_CURRENT_BINARY_DIR}/test-history")
@@ -101,4 +102,8 @@ if(BUILD_TESTING)
       target_link_libraries(host-compatibility PRIVATE ${CMAKE_DL_LIBS})
       add_test(NAME plugin-host COMMAND host-compatibility "$<TARGET_FILE:ScoreTrackerPlugin>" "${CMAKE_CURRENT_BINARY_DIR}/host-history")
    endif()
+endif()
+
+if(SCORETRACKER_BUILD_VIEWER)
+   add_subdirectory(viewer)
 endif()

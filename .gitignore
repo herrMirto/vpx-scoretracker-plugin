@@ -33,3 +33,4 @@ scores.json
 scores.json.*
 .scoretracker-pending/
 .scoretracker.lock
+/third-party/viewer/

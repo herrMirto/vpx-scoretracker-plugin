@@ -53,12 +53,8 @@ for command in package['scripts'].values():
     for reference in re.findall(r'node\s+((?:scripts|tests)/[\w.-]+)', command):
         require(frontend / reference, 'companion/package.json')
 
-desktop = frontend_graph([frontend / 'desktop/main.ts', frontend / 'desktop/headless.ts'])
-for path in (frontend / 'desktop').rglob('*.ts'):
-    if path.resolve() not in desktop:
-        errors.append(f'Desktop source is disconnected from its entry points: {path.relative_to(ROOT)}')
-if (frontend / 'desktop-dist').exists():
-    require(frontend / package['main'], 'Electron entry point')
+if (frontend / 'desktop').exists():
+    errors.append('companion/desktop/ is retired; the Viewer backend is C++ in viewer/src/')
 
 
 cmake = (ROOT / 'CMakeLists.txt').read_text(encoding='utf-8')
@@ -71,6 +67,13 @@ for pattern in ('*.cpp', '*.h'):
     for path in (ROOT / 'src').glob(pattern):
         if 'src/' + path.name not in manifest_files:
             errors.append(f'C++ source/header is absent from the build manifest: {path.name}')
+viewer_cmake = (ROOT / 'viewer/CMakeLists.txt').read_text(encoding='utf-8')
+viewer_files = set(re.findall(r'((?:\.\./)?(?:src|tests|cmake)/[\w./-]+\.(?:cpp|mm|h|cmake))(?![\w])', viewer_cmake))
+for name in viewer_files:
+    require((ROOT / 'viewer' / name).resolve(), 'CMake Viewer manifest')
+for path in list((ROOT / 'viewer/src').glob('*.cpp')) + list((ROOT / 'viewer/src').glob('*.mm')) + list((ROOT / 'viewer/src').glob('*.h')):
+    if 'src/' + path.name not in viewer_files:
+        errors.append(f'Viewer source/header is absent from viewer/CMakeLists.txt: {path.name}')
 
 
 class LocalReferences(HTMLParser):
@@ -102,7 +105,7 @@ for path in (ROOT / '.github/workflows').glob('*.yml'):
         require(ROOT / reference, path.relative_to(ROOT))
     for reference in re.findall(r'\b(?:python3|bash)\s+((?:scripts|tests|viewer|\.github)/[\w./-]+\.(?:py|sh))', text):
         require(ROOT / reference, path.relative_to(ROOT))
-    for retired in ('companion/src-tauri', 'installer/src', 'batocera/server', 'assets/icon.png'):
+    for retired in ('companion/src-tauri', 'installer/src', 'batocera/server', 'assets/icon.png', 'npm --prefix companion run package'):
         if retired in text:
             errors.append(f'{path.relative_to(ROOT)} still references retired {retired}')
 

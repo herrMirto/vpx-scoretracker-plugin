@@ -59,10 +59,10 @@ class PackagingTests(unittest.TestCase):
             for name in ('plugin-scoretracker64.dll', 'README.txt', 'CAPTURE-CONTRACT.md'):
                 (stage / name).write_bytes(b'fixture')
             (stage / 'scores.json').write_text('private history', encoding='utf-8')
-            viewer = root / 'build/viewer/win-unpacked'
-            (viewer / 'resources').mkdir(parents=True)
+            viewer = root / 'build/scoretracker-viewer/ScoreTracker'
+            (viewer / 'licenses').mkdir(parents=True)
             (viewer / 'ScoreTracker.exe').write_bytes(b'fixture')
-            (viewer / 'resources/app.asar').write_bytes(b'fixture')
+            (viewer / 'licenses/webview.txt').write_bytes(b'fixture')
             for kind in ('plugin', 'viewer'):
                 result = subprocess.run([sys.executable, str(scripts / f'package-{kind}.py'), '--platform', 'windows-x64'],
                     check=True, capture_output=True, text=True, encoding='utf-8', env={**os.environ, 'PYTHONUTF8': '1'})
@@ -80,7 +80,7 @@ class PackagingTests(unittest.TestCase):
                         self.assertIn('日本', zipped.read('scoretracker/plugin.cfg').decode('utf-8'))
                     else:
                         self.assertIn('ScoreTracker/ScoreTracker.exe', names)
-                        self.assertIn('ScoreTracker/resources/app.asar', names)
+                        self.assertIn('ScoreTracker/licenses/webview.txt', names)
 
 
 if __name__ == '__main__':

@@ -47,31 +47,45 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - name: Stage pinned public plugin SDK
-        shell: bash
-        run: bash platforms/${{ matrix.platform }}/external.sh
-      - name: Build standalone plugin
+      - name: Install Viewer system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Stage pinned public plugin SDK and Viewer dependencies
         shell: bash
         run: |
-          if [[ "$RUNNER_OS" == "Windows" ]]; then
-            cmake -S . -B build -A x64
-          else
-            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          fi
-          cmake --build build --config Release --parallel
-      - name: Ad-hoc sign local macOS module
-        if: runner.os == 'macOS'
-        run: codesign --force --sign - build/scoretracker/plugin-scoretracker.dylib
-      - name: Test completed-game contract
-        shell: bash
-        run: ctest --test-dir build -C Release --output-on-failure
-      - name: Build and test Viewer
+          bash platforms/${{ matrix.platform }}/external.sh
+          bash viewer/stage-dependencies.sh
+      - name: Build Viewer interface
         shell: bash
         run: |
           npm --prefix companion ci
-          npm --prefix companion test
           npm --prefix companion run build
-          npm --prefix companion run package
+      - name: Build standalone plugin and Viewer
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cmake -S . -B build -A x64 -DSCORETRACKER_BUILD_VIEWER=ON
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSCORETRACKER_BUILD_VIEWER=ON
+          fi
+          cmake --build build --config Release --parallel
+      - name: Ad-hoc sign local macOS binaries
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --sign - build/scoretracker/plugin-scoretracker.dylib
+          codesign --force --deep --sign - build/scoretracker-viewer/ScoreTracker.app
+      - name: Test completed-game contract and Viewer core
+        shell: bash
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test Viewer interface and API
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            macOS) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker.app/Contents/MacOS/ScoreTracker" ;;
+            Windows) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/ScoreTracker.exe" ;;
+            *) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/scoretracker-viewer" ;;
+          esac
+          npm --prefix companion test
       - name: Create portable ZIPs
         shell: bash
         run: |

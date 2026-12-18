@@ -1,6 +1,5 @@
 node_modules/
 dist/
-desktop-dist/
 *.local
 .env
 .env.*

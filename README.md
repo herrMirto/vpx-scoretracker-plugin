@@ -65,13 +65,14 @@ NVRAM/maps. It does not install the plugin or upload scores.
 
 - `src/`: plugin capture, script integration and durable JSON writer.
 - `examples/`, `docs/`: current format and capture contract.
-- `viewer/`, `companion/`: Electron desktop Viewer, TypeScript interface and read-only decoders.
+- `viewer/`: native C++ desktop Viewer (webview window, loopback API, NVRAM decoders).
+- `companion/`: the Viewer's TypeScript interface, embedded in the executable.
 - `platforms/`: public VPX SDK staging for supported build targets.
 - `scripts/`, `tests/`, `.github/`: validation, packaging, tests and CI.
 - `pages/`: GitHub Pages downloads, installation instructions and Viewer screenshots.
 - `third-party/`: SDK staging instructions; generated headers are ignored.
 
-Generated output belongs in `build/`, `dist/` and `companion/desktop-dist/`. No profiling tools,
+Generated output belongs in `build/`, `dist/` and `companion/dist/`. No profiling tools,
 ROMs, PinMAME patches, collector sites or signing experiments are part of this tree.
 
 ## Build and verify
