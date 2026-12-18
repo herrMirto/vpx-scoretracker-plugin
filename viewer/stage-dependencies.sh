@@ -29,7 +29,13 @@ fetch "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/$WEBVIEW2_VER
 tar -xzf "$work/webview.tar.gz" -C "$work" "webview-$WEBVIEW_VERSION/core/include" "webview-$WEBVIEW_VERSION/LICENSE"
 tar -xzf "$work/httplib.tar.gz" -C "$work" "cpp-httplib-$HTTPLIB_VERSION/httplib.h" "cpp-httplib-$HTTPLIB_VERSION/LICENSE"
 mkdir -p "$work/webview2"
-unzip -q "$work/webview2.zip" 'build/native/include/*' LICENSE.txt -d "$work/webview2"
+# Python's zipfile instead of unzip, which Git Bash on Windows lacks.
+python3 - "$work/webview2.zip" "$work/webview2" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    names = [n for n in archive.namelist() if n == 'LICENSE.txt' or (n.startswith('build/native/include/') and n.endswith('.h'))]
+    archive.extractall(sys.argv[2], names)
+PY
 rm -rf "$DEST"
 mkdir -p "$DEST/include" "$DEST/licenses"
 cp -R "$work/webview-$WEBVIEW_VERSION/core/include/." "$DEST/include/"
