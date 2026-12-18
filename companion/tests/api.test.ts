@@ -9,34 +9,56 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { request as httpRequest } from 'node:http';
 
 const viewer = process.env.SCORETRACKER_VIEWER;
+const children = new Set<ChildProcess>();
+// A failed assertion must never leave a Viewer running and the test process waiting on it.
+process.on('exit', () => { for (const child of children) child.kill('SIGKILL'); });
 
-async function start(args: string[], ready: (output: string) => string | undefined): Promise<{child: ChildProcess; url: string}> {
-  const child = spawn(viewer!, args, {stdio: ['ignore', 'pipe', 'inherit']});
-  let output = '';
-  const url = await new Promise<string>((resolve, reject) => {
-    child.stdout!.on('data', chunk => { output += chunk; const found = ready(output); if (found) resolve(found); });
-    child.once('exit', code => reject(new Error(`Viewer exited with ${code}`)));
-  });
+async function until<T>(label: string, child: ChildProcess, probe: () => Promise<T | undefined>, milliseconds = 15000): Promise<T> {
+  const deadline = Date.now() + milliseconds;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`Viewer exited with ${child.exitCode} before ${label}`);
+    const value = await probe().catch(() => undefined);
+    if (value !== undefined) return value;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error(`Timed out waiting for ${label}`);
+}
+function launch(args: string[]): ChildProcess {
+  const child = spawn(viewer!, args, {stdio: ['ignore', 'inherit', 'inherit']});
+  children.add(child);
+  child.once('exit', () => children.delete(child));
+  return child;
+}
+// Desktop sessions are ready once their token URL exists; the executable needs no console.
+async function startDesktop(data: string): Promise<{child: ChildProcess; url: string}> {
+  const session = join(data, 'session.url');
+  await rm(session, {force: true});
+  const child = launch(['--no-open', '--data-dir', data]);
+  const url = await until('session.url', child, async () => (await readFile(session, 'utf8')) || undefined);
   return {child, url};
+}
+async function startService(args: string[], url: string): Promise<ChildProcess> {
+  const child = launch(args);
+  await until('the service health check', child, async () => (await fetch(new URL('/api/health', url))).ok ? true : undefined);
+  return child;
 }
 async function stop(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null) return;
   const exited = new Promise(resolve => child.once('exit', resolve));
-  child.kill('SIGTERM'); await exited;
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
+  await exited; clearTimeout(timer);
 }
+const removeData = (path: string) => rm(path, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
 
-test('desktop API preserves settings, streams histories, guards sessions and deletes only the chosen stable ID', {skip: !viewer}, async t => {
+test('desktop API preserves settings, streams histories, guards sessions and deletes only the chosen stable ID', {skip: !viewer, timeout: 30000}, async t => {
   const data = await realpath(await mkdtemp(join(tmpdir(), 'scoretracker-api-')));
-  t.after(() => rm(data, {recursive: true, force: true}));
+  t.after(() => removeData(data));
   const tables = join(data, 'Tables'); await mkdir(tables);
   const example = await readFile(new URL('../../examples/completed-game.json', import.meta.url), 'utf8');
   await writeFile(join(tables, 'scores.json'), example);
   await writeFile(join(data, 'settings.json'), JSON.stringify({tablesRoot: tables}));
-  const session = async () => {
-    const {child} = await start(['--no-open', '--data-dir', data], output => output.includes('ScoreTracker: ') ? 'started' : undefined);
-    return {child, url: await readFile(join(data, 'session.url'), 'utf8')};
-  };
-  let backend = await session();
+  let backend = await startDesktop(data);
   t.after(() => stop(backend.child));
   const firstToken = backend.url.split('#token=')[1];
   let token = firstToken;
@@ -71,18 +93,18 @@ test('desktop API preserves settings, streams histories, guards sessions and del
   assert.equal((await request('/api/install', 'POST', {})).status, 404);
   const exited = new Promise(resolve => backend.child.once('exit', resolve));
   await request('/api/quit', 'POST'); await exited;
-  backend = await session(); token = backend.url.split('#token=')[1];
+  backend = await startDesktop(data); token = backend.url.split('#token=')[1];
   assert.notEqual(token, firstToken);
   assert.equal((await request('/api/config', 'GET', undefined, {'X-ScoreTracker-Token': firstToken})).status, 401);
   assert.equal((await (await request('/api/config')).json()).tablesRoot, tables);
 });
 
-test('service mode is read-only for every mutation endpoint', {skip: !viewer}, async t => {
+test('service mode is read-only for every mutation endpoint', {skip: !viewer, timeout: 30000}, async t => {
   const data = await mkdtemp(join(tmpdir(), 'scoretracker-service-'));
-  t.after(() => rm(data, {recursive: true, force: true}));
+  t.after(() => removeData(data));
   const port = 20000 + Math.floor(Math.random() * 20000);
-  const {child, url} = await start(['--service', '--listen', `127.0.0.1:${port}`, '--tables-root', data, '--data-dir', data],
-    output => output.match(/ScoreTracker: (\S+)/)?.[1]);
+  const url = `http://127.0.0.1:${port}/`;
+  const child = await startService(['--service', '--listen', `127.0.0.1:${port}`, '--tables-root', data, '--data-dir', data], url);
   t.after(() => stop(child));
   assert.equal((await fetch(new URL('/api/health', url))).status, 200);
   for (const path of ['/api/config', '/api/choose-folder', '/api/remove-game', '/api/show-window', '/api/log', '/api/reveal-log', '/api/quit']) {

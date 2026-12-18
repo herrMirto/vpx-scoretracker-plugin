@@ -18,6 +18,11 @@ jobs:
           node-version: 24
       - name: Validate project references and syntax
         run: python3 scripts/validate-project.py
+      - name: Check and test the Viewer interface
+        run: |
+          npm --prefix companion ci
+          npm --prefix companion run check
+          npm --prefix companion test
       - name: Test CI helper regressions
         run: python3 -m unittest discover -s tests -p 'test_*.py'
       - name: Validate shell syntax
@@ -76,16 +81,18 @@ jobs:
           codesign --force --deep --sign - build/scoretracker-viewer/ScoreTracker.app
       - name: Test completed-game contract and Viewer core
         shell: bash
+        timeout-minutes: 5
         run: ctest --test-dir build -C Release --output-on-failure
-      - name: Test Viewer interface and API
+      - name: Test the Viewer executable's API
         shell: bash
+        timeout-minutes: 5
         run: |
           case "$RUNNER_OS" in
             macOS) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker.app/Contents/MacOS/ScoreTracker" ;;
             Windows) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/ScoreTracker.exe" ;;
             *) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/scoretracker-viewer" ;;
           esac
-          npm --prefix companion test
+          npm --prefix companion run test:integration
       - name: Create portable ZIPs
         shell: bash
         run: |
