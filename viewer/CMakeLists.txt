@@ -1,4 +1,6 @@
 # ScoreTracker Viewer: native window (webview) + loopback API (cpp-httplib) around companion/dist/index.html.
+# One static MSVC runtime for the Viewer, its core library and its tests.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(VIEWER_DEPS "${CMAKE_CURRENT_SOURCE_DIR}/../third-party/viewer")
 if(NOT EXISTS "${VIEWER_DEPS}/include/webview/webview.h")
    message(FATAL_ERROR "Viewer dependencies missing; run viewer/stage-dependencies.sh first")
@@ -49,9 +51,7 @@ if(APPLE)
    configure_file(Info.plist.in "${CMAKE_CURRENT_BINARY_DIR}/Info.plist" @ONLY)
 elseif(WIN32)
    target_link_libraries(ScoreTrackerViewer PRIVATE advapi32 ole32 shell32 shlwapi user32 version)
-   if(MSVC)
-      set_target_properties(ScoreTrackerViewer ScoreTrackerViewerCore PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-   elseif(MINGW)
+   if(MINGW)
       target_link_options(ScoreTrackerViewer PRIVATE -static -static-libgcc -static-libstdc++)
    endif()
 else()

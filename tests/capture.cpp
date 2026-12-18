@@ -220,7 +220,7 @@ static void Hashes(const fs::path& root) {
    auto game = Game(root);
    game.vpxHash = abc;
    auto record = GameJson(game);
-   assert(ValidGameJson(record) && record["vpx_hash"] == abc && record["rom_hash"].is_null());
+   assert(ValidGameJson(record) && record["vpx_hash"] == std::string(abc) && record["rom_hash"].is_null());
    record["rom_hash"] = "not-a-digest";
    assert(!ValidGameJson(record));
 }
