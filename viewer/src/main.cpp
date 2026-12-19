@@ -53,11 +53,13 @@ void WaitForStop() {
    std::unique_lock lock(g_stopMutex);
    g_stopSignal.wait(lock, [] { return g_stop; });
 }
+// Written through a temporary file so readers never see a partial URL.
 void WriteSession(const fs::path& path, const std::string& url) {
    std::error_code ignored;
-   fs::remove(path, ignored);
-   std::ofstream(path, std::ios::binary) << url;
-   fs::permissions(path, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ignored);
+   const auto temp = path.parent_path() / (path.filename().string() + ".tmp");
+   { std::ofstream out(temp, std::ios::binary | std::ios::trunc); out << url; }
+   fs::permissions(temp, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ignored);
+   fs::rename(temp, path);
 }
 // Hands the window of an already running Viewer to the user instead of opening a second one.
 bool ShowRunningInstance(const fs::path& session) {

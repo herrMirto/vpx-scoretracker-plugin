@@ -39,7 +39,7 @@ async function startDesktop(data: string): Promise<{child: ChildProcess; url: st
 }
 async function startService(args: string[], url: string): Promise<ChildProcess> {
   const child = launch(args);
-  await until('the service health check', child, async () => (await fetch(new URL('/api/health', url))).ok ? true : undefined);
+  await until('the service health check', child, async () => await status(fetch(new URL('/api/health', url))) === 200 ? true : undefined);
   return child;
 }
 async function stop(child: ChildProcess): Promise<void> {
@@ -49,54 +49,68 @@ async function stop(child: ChildProcess): Promise<void> {
   const timer = setTimeout(() => child.kill('SIGKILL'), 5000);
   await exited; clearTimeout(timer);
 }
+// Bodies are always drained: an unread response keeps its connection busy.
+const status = async (response: Promise<Response>) => { const r = await response; await r.arrayBuffer(); return r.status; };
 const removeData = (path: string) => rm(path, {recursive: true, force: true, maxRetries: 10, retryDelay: 100});
 
 test('desktop API preserves settings, streams histories, guards sessions and deletes only the chosen stable ID', {skip: !viewer, timeout: 30000}, async t => {
   const data = await realpath(await mkdtemp(join(tmpdir(), 'scoretracker-api-')));
-  t.after(() => removeData(data));
+  let backend: {child: ChildProcess; url: string} | undefined;
+  t.after(async () => { if (backend) await stop(backend.child); await removeData(data); });
+  const started = Date.now();
+  const step = (label: string) => console.log(`[api ${Date.now() - started} ms] ${label}`);
   const tables = join(data, 'Tables'); await mkdir(tables);
   const example = await readFile(new URL('../../examples/completed-game.json', import.meta.url), 'utf8');
   await writeFile(join(tables, 'scores.json'), example);
   await writeFile(join(data, 'settings.json'), JSON.stringify({tablesRoot: tables}));
-  let backend = await startDesktop(data);
-  t.after(() => stop(backend.child));
+  step('starting desktop session');
+  backend = await startDesktop(data);
   const firstToken = backend.url.split('#token=')[1];
   let token = firstToken;
-  const request = (path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) => fetch(new URL(path, backend.url), {method, headers: {'X-ScoreTracker-Token': token, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
-  assert.equal((await fetch(new URL('/api/config', backend.url))).status, 401);
-  assert.equal((await request('/api/config', 'GET', undefined, {Origin: 'https://example.org'})).status, 403);
+  const request = (path: string, method = 'GET', body?: unknown, headers: Record<string, string> = {}) => fetch(new URL(path, backend!.url), {method, headers: {'X-ScoreTracker-Token': token, ...headers}, body: body === undefined ? undefined : JSON.stringify(body)});
+  step('session guards');
+  assert.equal(await status(fetch(new URL('/api/config', backend.url))), 401);
+  assert.equal(await status(request('/api/config', 'GET', undefined, {Origin: 'https://example.org'})), 403);
   const hostStatus = await new Promise<number | undefined>((resolve, reject) => {
-    const req = httpRequest(new URL('/api/config', backend.url), {headers: {Host: 'evil.invalid', 'X-ScoreTracker-Token': token}}, response => { response.resume(); resolve(response.statusCode); });
+    const req = httpRequest(new URL('/api/config', backend!.url), {headers: {Host: 'evil.invalid', 'X-ScoreTracker-Token': token}}, response => { response.resume(); resolve(response.statusCode); });
     req.on('error', reject); req.end();
   });
   assert.equal(hostStatus, 403);
-  const page = await request('/');
+  step('page and configuration');
+  const page = await request('/'); await page.arrayBuffer();
   assert.equal(page.status, 200);
   assert.match(page.headers.get('content-security-policy') ?? '', /script-src 'self' 'sha256-[A-Za-z0-9+/]+=*'/);
   assert.deepEqual(await (await request('/api/config')).json(), {tablesRoot: tables, mapsRoot: '', vpxRoot: '', configurable: true, native: true, readOnly: false});
+  step('scores and stream');
   const snapshot = await (await request('/api/scores')).json();
   assert.equal(snapshot.games.length, 1);
   const messages = (await (await request('/api/scores/stream')).text()).trim().split('\n').map(line => JSON.parse(line));
   assert.equal(messages.at(-1).complete, true); assert.deepEqual(messages.at(-1).snapshot.games, snapshot.games);
-  assert.equal((await request('/api/show-window', 'POST')).status, 200);
-  assert.equal((await request('/api/choose-folder?kind=maps', 'POST')).status, 400);
+  step('desktop actions');
+  assert.equal(await status(request('/api/show-window', 'POST')), 200);
+  assert.equal(await status(request('/api/choose-folder?kind=maps', 'POST')), 400);
   assert.equal(await (await request('/api/choose-folder', 'POST')).json(), null);
-  assert.equal((await request('/api/config', 'POST', {tablesRoot: tables, vpxRoot: '', mapsRoot: 'old-cache'})).status, 200);
+  assert.equal(await status(request('/api/config', 'POST', {tablesRoot: tables, vpxRoot: '', mapsRoot: 'old-cache'})), 200);
   assert.equal(JSON.parse(await readFile(join(data, 'settings.json'), 'utf8')).mapsRoot, '');
-  assert.equal((await request('/api/nvram?rom=afm_113b&scoreSource=../settings.json')).status, 400);
-  assert.equal((await request('/api/remove-game', 'POST', {scoreSource: 'scores.json', scoreId: '0'.repeat(32)})).status, 400);
+  assert.equal(await status(request('/api/nvram?rom=afm_113b&scoreSource=../settings.json')), 400);
+  assert.equal(await status(request('/api/remove-game', 'POST', {scoreSource: 'scores.json', scoreId: '0'.repeat(32)})), 400);
   assert.equal(await readFile(join(tables, 'scores.json'), 'utf8'), example);
-  assert.equal((await request('/api/log', 'POST', {event: 'integration-test'})).status, 200);
+  step('log and removal');
+  assert.equal(await status(request('/api/log', 'POST', {event: 'integration-test'})), 200);
   assert.match(await readFile(join(data, 'scoretracker-viewer.log'), 'utf8'), /integration-test/);
-  assert.equal((await request('/api/remove-game', 'POST', {scoreSource: 'scores.json', scoreId: snapshot.games[0].scoreId})).status, 200);
+  assert.equal(await status(request('/api/remove-game', 'POST', {scoreSource: 'scores.json', scoreId: snapshot.games[0].scoreId})), 200);
   assert.equal(JSON.parse(await readFile(join(tables, 'scores.json'), 'utf8')).games.length, snapshot.games.length - 1);
-  assert.equal((await request('/api/install', 'POST', {})).status, 404);
-  const exited = new Promise(resolve => backend.child.once('exit', resolve));
-  await request('/api/quit', 'POST'); await exited;
+  assert.equal(await status(request('/api/install', 'POST', {})), 404);
+  step('quit');
+  const first = backend.child;
+  const exited = new Promise(resolve => first.once('exit', resolve));
+  await status(request('/api/quit', 'POST')); await exited;
+  step('second session');
   backend = await startDesktop(data); token = backend.url.split('#token=')[1];
   assert.notEqual(token, firstToken);
-  assert.equal((await request('/api/config', 'GET', undefined, {'X-ScoreTracker-Token': firstToken})).status, 401);
+  assert.equal(await status(request('/api/config', 'GET', undefined, {'X-ScoreTracker-Token': firstToken})), 401);
   assert.equal((await (await request('/api/config')).json()).tablesRoot, tables);
+  step('done');
 });
 
 test('service mode is read-only for every mutation endpoint', {skip: !viewer, timeout: 30000}, async t => {
@@ -106,9 +120,9 @@ test('service mode is read-only for every mutation endpoint', {skip: !viewer, ti
   const url = `http://127.0.0.1:${port}/`;
   const child = await startService(['--service', '--listen', `127.0.0.1:${port}`, '--tables-root', data, '--data-dir', data], url);
   t.after(() => stop(child));
-  assert.equal((await fetch(new URL('/api/health', url))).status, 200);
+  assert.equal(await status(fetch(new URL('/api/health', url))), 200);
   for (const path of ['/api/config', '/api/choose-folder', '/api/remove-game', '/api/show-window', '/api/log', '/api/reveal-log', '/api/quit']) {
-    assert.equal((await fetch(new URL(path, url), {method: 'POST', body: '{}'})).status, 403, path);
+    assert.equal(await status(fetch(new URL(path, url), {method: 'POST', body: '{}'})), 403, path);
   }
   assert.deepEqual(await (await fetch(new URL('/api/config', url))).json(), {tablesRoot: data, mapsRoot: '', vpxRoot: '/usr/bin/vpinball', configurable: false, native: false, readOnly: true});
 });

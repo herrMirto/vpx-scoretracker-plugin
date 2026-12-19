@@ -80,6 +80,8 @@ struct Server::Impl {
          LoadSettings();
       }
       Routes();
+      // The interface is local; a short keep-alive keeps idle connections from holding worker threads.
+      http.set_keep_alive_timeout(1);
       const auto host = desktop ? std::string("127.0.0.1") : options.host;
       const int port = options.port ? (http.bind_to_port(host, options.port) ? options.port : -1) : http.bind_to_any_port(host);
       if (port <= 0) throw std::runtime_error("Cannot bind Viewer API");
