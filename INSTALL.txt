@@ -1,42 +1,34 @@
-ScoreTracker — native VPX score capture
+ScoreTracker - saves the scores of your Visual Pinball X games
 
-1. Close VPX and extract scoretracker/ into the existing app plugins directory.
-2. Enable ScoreTracker in VPX settings or [Plugin.ScoreTracker] Enable=1.
-3. PinMAME capture uses the official Controller/GetStateSrc:1 API. Use the
-   PinMAME bundled with your VPX. No emulator patch, rebuild, extra library,
-   ROM filesystem path or separate map folder is required by ScoreTracker.
-4. The PinMAME host must expose decoded game states for the ROM. ScoreTracker
-   discovers their hierarchical paths, formats and explicit Player N labels.
-   It requires game_over, player_count, current_player, current_ball and scores.
-   For Williams System 7, use a VPX build that bundles the PinMAME banked-RAM
-   fix (PinMAME b34237d or a build containing it). VPX 10.9.0 beta revision
-   7267 bundles the fix and the standard memory maps.
-5. Start and complete a game. A compact SDL popup confirms a durable save for three seconds when the playfield supports SDL popups.
-   scores.json is beside the table unless OutputFolder is configured.
+INSTALL
+1. Close VPX.
+2. Put this scoretracker folder in VPX's plugins folder:
+     macOS:   ~/Library/Application Support/VPinballX/10.9/plugins
+     Linux:   ~/.local/share/VPinballX/10.9/plugins
+     Windows: %APPDATA%\VPinballX\10.9\plugins
+3. Open VPX and turn on ScoreTracker in Plugin Settings.
 
-While the table is active, ScoreTracker polls PinMAME's decoded game states
-once per VPX frame. There are no sleeps, score-stability windows, minimum play
-times or exit-score fallbacks. An observed idle state precedes ball-1 play.
-When configured ball_count is exposed, completion also requires observed play on
-that final ball by the final participant. Pending extra balls prevent completion.
-Closing the table or losing the state source discards open games. Changed Games
-Started audits invalidate the old game. Invalid/ambiguous states do not save.
+USE
+Play a game to the end. A short message confirms the score was saved, in a
+scores.json file next to the table. Closing a table in the middle of a game
+saves nothing. The ScoreTracker Viewer shows the scores of all your tables.
 
-The public API provides asynchronous getters, not atomic emulator snapshots.
-Lifecycle controls are read before and after scores; a detected transition rejects
-that observation. This does not certify ROM-specific final-bonus ordering or every
-possible restart. See CAPTURE-CONTRACT.md for the exact guarantees and limits.
+WHICH TABLES WORK
+ScoreTracker reads the game from the table's ROM using the memory maps from
+Tom Logic's pinball-memory-maps, which come with VPX's PinMAME. Tables whose
+ROM has a map are saved, including Stern Spike 2 tables (VPMU) when a map for
+the ROM is in the table's pinmame/memmaps folder. Original tables without a ROM
+are saved only if their script reports the game (examples/table-recorder.vbs).
 
-Table scripts can use ScoreTracker.Recorder at real start/end points.
-See examples/table-recorder.vbs. Ordinary B2S display changes are not completion.
+SETTINGS (VPX Plugin Settings > ScoreTracker)
+Notifications           show the "score saved" message
+Scores Output Folder    one folder for all scores.json files
+                        (empty: next to each table)
 
-Storage failures retain completed records in memory and, where possible, durable
-.scoretracker-pending/ files. Retry occurs at table close, plugin unload and the
-ScoreTracker/RetryPending:1 message. Failed saves are notified while UI is alive.
-At shutdown VPX has destroyed its UI, so the result is logged.
+IF A GAME ISN'T SAVED
+Look for ScoreTracker in VPX's vpinball.log. "Native game started" without
+"Completed score saved" means the game didn't reach game over. No "Native game
+started" means the ROM has no map or the plugin is off. If a score couldn't be
+written, it is kept in .scoretracker-pending next to the table and saved later.
 
-Prior histories and pending games remain readable. The next successful write
-removes the retired metadata; older scripted games with no recorded ROM retain
-their scores with rom set to null. Recognizable experimental histories are
-archived byte-for-byte as scores.legacy-<unique-id>.json. Malformed or unknown
-formats are left untouched and report a failure.
+CAPTURE-CONTRACT.md describes exactly when a game counts as finished.
