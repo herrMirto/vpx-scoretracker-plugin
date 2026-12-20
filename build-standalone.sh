@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# Convenience wrapper. Never installs or changes a VPX checkout.
+# Build the plugin into build/scoretracker. Optional argument: a local vpinball checkout for the SDK headers.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-[[ "${1:-}" != --no-install ]] || shift
-if [[ $# -gt 0 ]]; then
-  export VPINBALL_SOURCE_DIR="$1"
-  echo "Local SDK override: $VPINBALL_SOURCE_DIR"
-fi
-bash "$ROOT/platforms/stage-dependencies.sh"
+if [[ $# -gt 0 ]]; then export VPINBALL_SOURCE_DIR="$1"; fi
+bash "$ROOT/scripts/stage-sdk.sh"
 cmake -S "$ROOT" -B "$ROOT/build" -DCMAKE_BUILD_TYPE=Release
 cmake --build "$ROOT/build" --parallel
 if [[ "$(uname -s)" == Darwin ]]; then

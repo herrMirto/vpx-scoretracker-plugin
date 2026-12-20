@@ -19,7 +19,8 @@ jobs:
         shell: bash
         run: |
           echo "VPINBALL_SHA=$(git ls-remote https://github.com/vpinball/vpinball.git HEAD | cut -f1)" >> "$GITHUB_ENV"
-      - run: bash tests/run-compatibility.sh
+      - run: bash build-standalone.sh
+      - run: ctest --test-dir build --output-on-failure
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -43,13 +44,13 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Build Viewer core tests
         run: |
-          bash platforms/linux-x64/external.sh
+          bash scripts/stage-sdk.sh
           bash viewer/stage-dependencies.sh
           npm --prefix companion ci
           npm --prefix companion run build
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSCORETRACKER_BUILD_VIEWER=ON
           cmake --build build --target viewer-tests --parallel
-      - run: build/viewer/viewer-tests examples/completed-game.json
+      - run: build/viewer/viewer-tests tests/fixtures/scores.json
         env:
           SCORETRACKER_MAPS_ROOT: ${{ github.workspace }}/upstream-maps
       - run: git -C upstream-maps rev-parse HEAD >> "$GITHUB_STEP_SUMMARY"

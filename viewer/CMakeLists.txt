@@ -91,5 +91,5 @@ add_custom_command(TARGET ScoreTrackerViewer POST_BUILD
 if(BUILD_TESTING)
    add_executable(viewer-tests tests/viewer.cpp)
    target_link_libraries(viewer-tests PRIVATE ScoreTrackerViewerCore)
-   add_test(NAME viewer-core COMMAND viewer-tests "${CMAKE_CURRENT_SOURCE_DIR}/../examples/completed-game.json")
+   add_test(NAME viewer-core COMMAND viewer-tests "${CMAKE_CURRENT_SOURCE_DIR}/../tests/fixtures/scores.json")
 endif()

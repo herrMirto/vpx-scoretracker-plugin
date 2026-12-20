@@ -8,7 +8,6 @@
     "build": "npm run check && vite build && node scripts/inline.mjs",
     "test": "node --test --test-timeout=60000 --test-force-exit tests/*.test.ts",
     "check": "tsc --noEmit",
-    "preview": "vite preview",
     "test:integration": "node --test --test-timeout=60000 --test-force-exit tests/api.test.ts"
   },
   "devDependencies": {

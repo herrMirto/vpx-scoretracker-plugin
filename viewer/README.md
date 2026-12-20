@@ -3,7 +3,8 @@
 A small desktop app that shows every `scores.json` under your tables folder: your
 games, best scores and the machine's own high scores. It finds the tables folder
 and VPX by itself (**Folders** changes them). It only reads your scores, except
-when you delete a game yourself, and never uploads anything.
+when you delete a game yourself. Table pictures are
+looked up on VPinPlay and loaded from vpinmediadb.
 
 ## Build
 
@@ -12,7 +13,7 @@ also `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`.
 
 ```sh
 bash viewer/build.sh
-bash viewer/start.sh
+open build/viewer/scoretracker-viewer/ScoreTracker.app   # macOS
 ```
 
 The code is in `src/` (C++), the interface in `../companion/`. It uses

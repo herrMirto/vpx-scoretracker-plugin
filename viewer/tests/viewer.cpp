@@ -139,7 +139,7 @@ void Nvram() {
 }
 
 int main(int argc, char** argv) {
-   if (argc < 2) { std::fprintf(stderr, "usage: viewer-tests <examples/completed-game.json>\n"); return 2; }
+   if (argc < 2) { std::fprintf(stderr, "usage: viewer-tests <tests/fixtures/scores.json>\n"); return 2; }
    try {
       Scan(argv[1]);
       Remove();

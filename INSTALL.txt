@@ -18,7 +18,7 @@ ScoreTracker reads the game from the table's ROM using the memory maps from
 Tom Logic's pinball-memory-maps, which come with VPX's PinMAME. Tables whose
 ROM has a map are saved, including Stern Spike 2 tables (VPMU) when a map for
 the ROM is in the table's pinmame/memmaps folder. Original tables without a ROM
-are saved only if their script reports the game (examples/table-recorder.vbs).
+are saved only if their script reports the game (see the README on GitHub).
 
 SETTINGS (VPX Plugin Settings > ScoreTracker)
 Notifications           show the "score saved" message
@@ -31,4 +31,4 @@ Look for ScoreTracker in VPX's vpinball.log. "Native game started" without
 started" means the ROM has no map or the plugin is off. If a score couldn't be
 written, it is kept in .scoretracker-pending next to the table and saved later.
 
-CAPTURE-CONTRACT.md describes exactly when a game counts as finished.
+https://github.com/herrMirto/vpx-scoretracker-plugin

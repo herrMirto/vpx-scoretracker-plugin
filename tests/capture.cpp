@@ -9,6 +9,12 @@
 #include "ScriptRecorder.h"
 #include "PinMameCapture.h"
 #include <cassert>
+#include <cstdio>
+#include <cstdlib>
+#include <future>
+#include <set>
+#include <string>
+#include <vector>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -224,12 +230,33 @@ static void Hashes(const fs::path& root) {
    record["rom_hash"] = "not-a-digest";
    assert(!ValidGameJson(record));
 }
+#ifndef _WIN32
+// Twelve processes append at once: no game may be lost and nothing may stay pending.
+static void ConcurrentAppends(const char* self, const fs::path& dir) {
+   fs::create_directories(dir);
+   std::vector<std::future<int>> runs;
+   for (int i = 1; i <= 12; ++i) {
+      char id[33]; std::snprintf(id, sizeof id, "%032x", i);
+      const std::string command = "'" + std::string(self) + "' '" + dir.string() + "' append " + id;
+      runs.push_back(std::async(std::launch::async, [command] { return std::system(command.c_str()); }));
+   }
+   for (auto& run : runs) assert(run.get() == 0);
+   const auto games = Read(dir / "scores.json")["games"];
+   std::set<std::string> ids;
+   for (const auto& game : games) ids.insert(game["id"].get<std::string>());
+   assert(games.size() == 12 && ids.size() == 12);
+   assert(!fs::exists(dir / ".scoretracker-pending") || fs::is_empty(dir / ".scoretracker-pending"));
+}
+#endif
 int main(int argc, char** argv) {
    assert(argc >= 2); const fs::path root = argc == 4 ? fs::path(argv[1]) : fs::path(argv[1]) / NewGameId(); fs::create_directories(root);
    if (argc == 4 && std::string(argv[2]) == "append") {
       auto g = Game(root); g.id = argv[3]; return ScoresFileWriter::AppendCompletedGame(g) ? 0 : 1;
    }
    Lifecycle(); NativeReads(); Storage(root); Script(root); Hashes(root);
+#ifndef _WIN32
+   ConcurrentAppends(argv[0], root / "concurrent");
+#endif
    fs::remove_all(root);
-   std::cout << "PASS: native Controller reader, actual AFM boot replay, coherent-control guard, lifecycle evidence, ignore_scores, exact final values, short games, invalid continuity, resets, zero scores, journals, idempotency, malformed histories, script contract\n";
+   std::cout << "Capture tests passed\n";
 }

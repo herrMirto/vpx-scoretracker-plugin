@@ -3,7 +3,7 @@
 # Requires Node.js 24+, CMake 3.24+ and a C++20 compiler; on Linux also libgtk-3-dev and libwebkit2gtk-4.1-dev.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-[[ -f "$ROOT/third-party/include/plugins/VPXPlugin.h" ]] || bash "$ROOT/platforms/stage-dependencies.sh"
+[[ -f "$ROOT/third-party/include/plugins/VPXPlugin.h" ]] || bash "$ROOT/scripts/stage-sdk.sh"
 bash "$ROOT/viewer/stage-dependencies.sh"
 npm --prefix "$ROOT/companion" ci
 npm --prefix "$ROOT/companion" run build

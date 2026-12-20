@@ -17,7 +17,7 @@ with VPX's PinMAME.
 - **Stern Spike 2 (VPMU):** also saved, as long as the ROM has a map. Put the map in
   the table's `pinmame/memmaps` folder.
 - **Original tables without a ROM:** saved only if the table's script reports the
-  game to ScoreTracker (see [examples/table-recorder.vbs](examples/table-recorder.vbs)).
+  game to ScoreTracker (see [Original tables](#original-tables)).
 
 A table without a map still plays normally. Its games just aren't saved.
 
@@ -40,6 +40,10 @@ curl -fsSL https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/m
 The installer downloads the latest release, installs the plugin and the Viewer for
 your user and turns the plugin on. Your existing scores are kept.
 
+Options: `--version 0.1.26` installs a given release, `--vpx-prefs DIR` and
+`--vpx-ini FILE` point to a VPX preferences folder or INI that isn't the default
+(`-Version`, `-VpxPrefs`, `-VpxIni` on Windows).
+
 To install by hand, download the plugin ZIP from the
 [releases](https://github.com/herrMirto/vpx-scoretracker-plugin/releases), put its
 `scoretracker` folder in VPX's `plugins` folder and turn on ScoreTracker in VPX's
@@ -53,7 +57,10 @@ saves nothing.
 
 Open **ScoreTracker** (the Viewer) to see every table, your best scores, recent
 games and the machine's own high scores. It finds your tables folder by itself;
-**Folders** changes it.
+**Folders** changes it. For the table pictures it looks up each table's ROM and
+name on VPinPlay and loads the wheel image from
+[vpinmediadb](https://github.com/superhac/vpinmediadb); your scores stay on your
+computer.
 
 In VPX's Plugin Settings you can turn off the save message or choose one folder for
 all `scores.json` files.
@@ -66,19 +73,72 @@ Look for `ScoreTracker` in VPX's log (`vpinball.log`):
   over, or the table was closed first.
 - No `Native game started`: the ROM has no map, or the plugin isn't turned on.
 
+## The scores.json file
+
+```json
+{
+  "games": [
+    {
+      "id": "6615beb25dc34fea8c67e786b03ac740",
+      "table": "Attack From Mars.vpx",
+      "rom": "afm_113b",
+      "vpx_hash": "<SHA-256 of the .vpx>",
+      "rom_hash": "<SHA-256 of the ROM ZIP>",
+      "started_at": "2026-11-17T19:37:00.000Z",
+      "ended_at": "2026-11-17T19:42:10.125Z",
+      "duration_ms": 310125,
+      "scores": [
+        { "player": 1, "score": 12345678 },
+        { "player": 2, "score": 0 }
+      ]
+    }
+  ]
+}
+```
+
+`rom` is `null` for an original table, and a hash is `null` when the file wasn't
+found. Scores can be larger than JavaScript's safe integer range.
+
+## Original tables
+
+A table without a ROM can report its games from its script:
+
+```vbscript
+Dim ScoreRecorder : Set ScoreRecorder = CreateObject("ScoreTracker.Recorder")
+
+' When a game starts:
+ScoreRecorder.BeginGame 1
+' When a player is added during ball 1:
+ScoreRecorder.SetPlayerCount 2
+' At game over, after the last bonus, one call per player:
+ScoreRecorder.SetPlayerScore 1, CStr(Score(1))
+ScoreRecorder.SetPlayerScore 2, CStr(Score(2))
+ScoreRecorder.CompleteGame
+' If the game is restarted or cancelled instead:
+ScoreRecorder.AbortGame
+```
+
+Pass scores as strings so large scores keep every digit.
+
 ## For developers
 
 ```sh
-bash build-standalone.sh --no-install /path/to/vpinball
+bash build-standalone.sh /path/to/vpinball   # plugin, in build/scoretracker
 ctest --test-dir build --output-on-failure
-bash viewer/build.sh
+bash viewer/build.sh                         # Viewer, in build/viewer
 ```
 
-- [docs/CAPTURE-CONTRACT.md](docs/CAPTURE-CONTRACT.md): exactly when a game counts
-  as finished.
-- [examples/completed-game.json](examples/completed-game.json): the `scores.json`
-  format.
-- [viewer/README.md](viewer/README.md): building the Viewer.
+The path to a vpinball checkout is optional; without it the VPX SDK headers are
+downloaded at the revision pinned in `scripts/stage-sdk.sh`.
+
+| Folder | What's in it |
+| --- | --- |
+| `src/` | The plugin |
+| `viewer/` | The Viewer app (C++) |
+| `companion/` | The Viewer's interface (TypeScript), built into the app |
+| `tests/` | Plugin tests |
+| `scripts/` | SDK staging, version and packaging scripts |
+| `pages/` | The download page |
 
 ## Credits
 

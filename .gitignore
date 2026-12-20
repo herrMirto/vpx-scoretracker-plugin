@@ -27,8 +27,6 @@ Testing/
 *.swp
 __pycache__/
 *.pyc
-.pytest_cache/
-.cache/
 scores.json
 scores.json.*
 .scoretracker-pending/

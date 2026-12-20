@@ -78,7 +78,7 @@
           <pre class="install-command"><code>&amp; ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri 'https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.ps1')))</code></pre>
         </article>
       </div>
-      <p class="note">Both scripts install the latest published release for your user and keep backups of the files they replace. For a specific release or a custom VPX preferences path, see the <a href="https://github.com/herrmirto/vpx-scoretracker-plugin#install-from-the-command-line">installer options</a>.</p>
+      <p class="note">Both scripts install the latest published release for your user and keep backups of the files they replace. For a specific release or a custom VPX preferences path, see the <a href="https://github.com/herrMirto/vpx-scoretracker-plugin#install">installer options</a>.</p>
     </section>
     <section class="install" aria-labelledby="manual-install-title">
       <header class="section-heading"><h2 id="manual-install-title">Install from ZIPs</h2></header>
@@ -87,20 +87,17 @@
           <h3>Install Plugin</h3>
           <ol>
             <li>Close Visual Pinball X.</li>
-            <li>Extract the <code>scoretracker/</code> folder from the plugin ZIP into your VPX plugins directory.</li>
-            <li>Enable ScoreTracker in VPX settings, or add the following to <code>VPinballX.ini</code>:</li>
+            <li>Extract the <code>scoretracker</code> folder from the plugin ZIP into VPX's plugins folder (below).</li>
+            <li>Open VPX and turn on ScoreTracker in Plugin Settings.</li>
           </ol>
-          <pre><code>[Plugin.ScoreTracker]
-Enable = 1
-Notifications = 1</code></pre>
-          <dl class="paths"><dt>macOS</dt><dd><code>Your VPX app/Contents/PlugIns/scoretracker/</code></dd><dt>Linux</dt><dd><code>plugins/scoretracker/</code> inside your VPX installation.</dd><dt>Windows</dt><dd><code>plugins\scoretracker\</code> inside your VPX installation.</dd></dl>
+          <dl class="paths"><dt>macOS</dt><dd><code>~/Library/Application Support/VPinballX/10.9/plugins</code></dd><dt>Linux</dt><dd><code>~/.local/share/VPinballX/10.9/plugins</code></dd><dt>Windows</dt><dd><code>%APPDATA%\VPinballX\10.9\plugins</code></dd></dl>
         </article>
         <article class="install-card">
           <h3>Install Viewer</h3>
           <ol>
             <li>Extract the entire Viewer ZIP.</li>
             <li>On macOS, open <code>ScoreTracker.app</code>. On Linux, open <code>ScoreTracker/scoretracker-viewer</code>. On Windows, open <code>ScoreTracker\ScoreTracker.exe</code>.</li>
-            <li>Choose your tables folder. Select your VPX installation to read the table high scores from NVRAM.</li>
+            <li>It finds your tables folder and VPX by itself. <strong>Folders</strong> changes them.</li>
           </ol>
         </article>
       </div>

@@ -60,7 +60,7 @@ test('desktop API preserves settings, streams histories, guards sessions and del
   const started = Date.now();
   const step = (label: string) => console.log(`[api ${Date.now() - started} ms] ${label}`);
   const tables = join(data, 'Tables'); await mkdir(tables);
-  const example = await readFile(new URL('../../examples/completed-game.json', import.meta.url), 'utf8');
+  const example = await readFile(new URL('../../tests/fixtures/scores.json', import.meta.url), 'utf8');
   await writeFile(join(tables, 'scores.json'), example);
   await writeFile(join(data, 'settings.json'), JSON.stringify({tablesRoot: tables}));
   step('starting desktop session');
