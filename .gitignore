@@ -1,0 +1,34 @@
+.DS_Store
+# Reproducible build output and dependencies
+/build/
+/build-*/
+/dist/
+/external/
+/third-party/include/
+/companion/node_modules/
+/companion/dist/
+CMakeFiles/
+CMakeCache.txt
+Testing/
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.so.*
+*.dylib
+*.dll
+*.exe
+*.app
+# Local state and editor caches
+*.log
+*.tmp
+*.bak
+*.swp
+__pycache__/
+*.pyc
+scores.json
+scores.json.*
+.scoretracker-pending/
+.scoretracker.lock
+/third-party/viewer/

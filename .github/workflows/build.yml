@@ -1,0 +1,121 @@
+name: Build portable ScoreTracker packages
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: Check sources
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Check versions
+        run: python3 scripts/check-version.py
+      - name: Check and test the Viewer interface
+        run: |
+          npm --prefix companion ci
+          npm --prefix companion run check
+          npm --prefix companion test
+      - name: Check shell syntax
+        run: git ls-files -z -- '*.sh' | xargs -0 -n1 bash -n
+
+  build:
+    needs: [validate]
+    env:
+      PYTHONUTF8: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: ubuntu-24.04
+            platform: linux-x64
+          # Windows ZIPs are currently distributed without code signing.
+          - runner: windows-2022
+            platform: windows-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install Viewer system libraries
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - name: Stage the VPX SDK and Viewer dependencies
+        shell: bash
+        run: |
+          bash scripts/stage-sdk.sh
+          bash viewer/stage-dependencies.sh
+      - name: Build Viewer interface
+        shell: bash
+        run: |
+          npm --prefix companion ci
+          npm --prefix companion run build
+      - name: Build standalone plugin and Viewer
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            cmake -S . -B build -A x64 -DSCORETRACKER_BUILD_VIEWER=ON
+          else
+            cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DSCORETRACKER_BUILD_VIEWER=ON
+          fi
+          cmake --build build --config Release --parallel
+      - name: Ad-hoc sign local macOS binaries
+        if: runner.os == 'macOS'
+        run: |
+          codesign --force --sign - build/scoretracker/plugin-scoretracker.dylib
+          codesign --force --deep --sign - build/scoretracker-viewer/ScoreTracker.app
+      - name: Run tests
+        shell: bash
+        timeout-minutes: 5
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Test the Viewer executable's API
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          case "$RUNNER_OS" in
+            macOS) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker.app/Contents/MacOS/ScoreTracker" ;;
+            Windows) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/ScoreTracker.exe" ;;
+            *) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/scoretracker-viewer" ;;
+          esac
+          npm --prefix companion run test:integration
+      - name: Create portable ZIPs
+        shell: bash
+        run: |
+          python3 scripts/package-plugin.py --platform ${{ matrix.platform }}
+          python3 scripts/package-viewer.py --platform ${{ matrix.platform }}
+      - name: Test the installer
+        shell: bash
+        timeout-minutes: 5
+        run: bash tests/installer.sh dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scoretracker-${{ matrix.platform }}
+          path: dist/*
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - run: python3 scripts/check-version.py --tag "$GITHUB_REF_NAME"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: scoretracker-*
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

@@ -1,0 +1,26 @@
+ScoreTracker - saves the scores of your Visual Pinball X games
+
+INSTALL
+1. Close VPX.
+2. Put this scoretracker folder in VPX's plugins folder:
+     macOS:   ~/Library/Application Support/VPinballX/10.9/plugins
+     Linux:   ~/.local/share/VPinballX/10.9/plugins
+     Windows: %APPDATA%\VPinballX\10.9\plugins
+3. Open VPX and turn on ScoreTracker in Plugin Settings.
+
+USE
+Play a game to the end. A short message confirms the score was saved, in a
+scores.json file next to the table. Closing a table in the middle of a game
+saves nothing. The ScoreTracker Viewer shows the scores of all your tables.
+
+WHICH TABLES WORK
+Tables whose ROM has a memory map. VPX comes with most maps; for Stern Spike 2
+tables (VPMU), put the map in the table's pinmame/memmaps folder. Original
+tables without a ROM are saved only if their script reports the game.
+
+SETTINGS (VPX Plugin Settings > ScoreTracker)
+Notifications           show the "score saved" message
+Scores Output Folder    one folder for all scores.json files
+                        (empty: next to each table)
+
+More: https://github.com/herrMirto/vpx-scoretracker-plugin

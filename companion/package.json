@@ -1,0 +1,27 @@
+{
+  "name": "vpx-scoretracker-viewer",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run check && vite build && node scripts/inline.mjs",
+    "test": "node --test --test-timeout=60000 --test-force-exit tests/*.test.ts",
+    "check": "tsc --noEmit",
+    "test:integration": "node --test --test-timeout=60000 --test-force-exit tests/api.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "^5.8",
+    "vite": "^7"
+  },
+  "description": "Interface of the native ScoreTracker Viewer",
+  "author": "ScoreTracker contributors",
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=24"
+  },
+  "overrides": {
+    "minimatch@>=7 <11.0.1": "11.0.1"
+  }
+}
