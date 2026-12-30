@@ -6,6 +6,7 @@
 //   --data-dir PATH            settings and logs location
 #include "GameRecord.h"
 #include "HistoryFile.h"
+#include "OnlineSync.h"
 #include "Platform.h"
 #include "Server.h"
 #include <condition_variable>
@@ -75,7 +76,7 @@ bool ShowRunningInstance(const fs::path& session) {
 }
 
 int Run() {
-   const fs::path data = Argument("--data-dir") ? Utf8Path(*Argument("--data-dir")) : Platform::DataDirectory();
+   const fs::path data = Argument("--data-dir") ? Utf8Path(*Argument("--data-dir")) : DataDirectory();
    const std::string html(reinterpret_cast<const char*>(ScoreTrackerViewerHtml), ScoreTrackerViewerHtmlSize);
    if (Flag("--version")) { std::printf("%s\n", SCORETRACKER_VERSION); return 0; }
 
@@ -134,6 +135,7 @@ int Run() {
    };
    options.hooks.show = [&, native] { window.dispatch([native] { Platform::BringToFront(native); }); };
    options.hooks.reveal = [&](const fs::path& path) { window.dispatch([path] { Platform::Reveal(path); }); };
+   options.hooks.open = [&](const std::string& address) { window.dispatch([address] { Platform::OpenUrl(address); }); };
    options.hooks.quit = [&] { window.dispatch([&window] { window.terminate(); }); };
    Server server(std::move(options));
    WriteSession(session, server.Url());

@@ -6,7 +6,10 @@
 #include "plugins/ScriptablePlugin.h"
 #include "plugins/VPXPlugin.h"
 #include "plugins/LoggingPlugin.h"
+#include <algorithm>
+#include <atomic>
 #include <cassert>
+#include <cctype>
 #include <chrono>
 #include <cstring>
 #include <cstdlib>
@@ -16,7 +19,9 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <netinet/in.h>
 #include <sys/file.h>
+#include <sys/socket.h>
 #include <thread>
 #include <tuple>
 #include <unistd.h>
@@ -116,10 +121,69 @@ static void Complete(int64_t score, unsigned players=1) {
    values[4]=score; values[5]=42; values[0]=1;
    const auto saved=SavedResults(); Frame(); Settle(saved+1);
 }
+// A stand-in for the website: answers "saved" to every game, after a delay when asked.
+static std::atomic<unsigned> requests {0};
+static std::atomic<int> delay {0};
+static void Website(int server) {
+   while (true) {
+      const int client = accept(server, nullptr, nullptr);
+      if (client < 0) return;
+      std::string text;
+      char buffer[4096];
+      size_t body = std::string::npos, size = 0;
+      while (body == std::string::npos || text.size() < body + size) {
+         const auto count = recv(client, buffer, sizeof(buffer), 0);
+         if (count <= 0) break;
+         text.append(buffer, size_t(count));
+         if (body == std::string::npos && (body = text.find("\r\n\r\n")) != std::string::npos) {
+            body += 4;
+            auto header = text.substr(0, body);
+            std::transform(header.begin(), header.end(), header.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+            size = std::stoul(header.substr(header.find("content-length:") + 15));
+         }
+      }
+      auto results = nlohmann::json::array();
+      const auto request = nlohmann::json::parse(text.substr(body));
+      for (const auto& game : request["games"]) results.push_back({{"id", game["id"]}, {"status", "saved"}});
+      std::this_thread::sleep_for(std::chrono::milliseconds(delay));
+      const auto answer = nlohmann::json{{"results", results}}.dump();
+      const auto reply = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + std::to_string(answer.size()) + "\r\n\r\n" + answer;
+      ++requests;
+      send(client, reply.data(), reply.size(), 0);
+      close(client);
+   }
+}
+static size_t Synced() {
+   size_t count = 0;
+   const auto history = Games() ? History() : nlohmann::json{{"games", nlohmann::json::array()}};
+   for (const auto& game : history["games"]) count += game.contains("synced");
+   return count;
+}
+static void SettleSync(size_t expected) {
+   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+   while (Synced() < expected) {
+      assert(std::chrono::steady_clock::now() < deadline);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5)); Frame();
+   }
+}
 int main(int argc,char** argv) {
    assert(argc==3);
    const auto root=fs::path(argv[2])/("native-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
    assert(setenv("HOME", root.c_str(), 1) == 0); // Keep ROM fallback isolated from the real user folder.
+   unsetenv("XDG_DATA_HOME");
+   const int server = socket(AF_INET, SOCK_STREAM, 0);
+   sockaddr_in address{};
+   address.sin_family = AF_INET; address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+   socklen_t length = sizeof(address);
+   assert(bind(server, reinterpret_cast<sockaddr*>(&address), length) == 0 && listen(server, 8) == 0);
+   assert(getsockname(server, reinterpret_cast<sockaddr*>(&address), &length) == 0);
+   setenv("SCORETRACKER_SITE", ("http://127.0.0.1:" + std::to_string(ntohs(address.sin_port))).c_str(), 1);
+   std::thread(Website, server).detach();
+#ifdef __APPLE__
+   const auto playerFile = root / "Library/Application Support/ScoreTracker/online/player.json";
+#else
+   const auto playerFile = root / ".local/share/ScoreTracker/online/player.json";
+#endif
    MsgPluginAPI api{}; api.GetMsgID=GetId;
    api.ReleaseMsgID=[](unsigned id){assert(refs[id]>0);--refs[id];};
    api.BroadcastMsg=Broadcast;
@@ -147,7 +211,14 @@ int main(int argc,char** argv) {
    void* library=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);if(!library){std::cerr<<dlerror()<<'\n';return 1;}
    const auto load=reinterpret_cast<void(*)(uint32_t,const MsgPluginAPI*)>(dlsym(library,"ScoreTrackerPluginLoad"));
    const auto unload=reinterpret_cast<void(*)()>(dlsym(library,"ScoreTrackerPluginUnload"));assert(load&&unload);
-   for(unsigned cycle=0;cycle<4;++cycle){
+   for(unsigned cycle=0;cycle<5;++cycle){
+      if (cycle == 4) { // Online Sync is off until the person turns it on.
+         assert(requests == 0);
+         auto player = nlohmann::json::parse(std::ifstream(playerFile));
+         assert(player["enabled"] == false && player["key"].get<std::string>().size() == 64);
+         player["enabled"] = true;
+         std::ofstream(playerFile) << player;
+      }
       output=(root/std::to_string(cycle)).string();fs::create_directories(output);tablePath=(fs::path(output)/"AFM.vpx").string();
       std::ofstream(tablePath, std::ios::binary) << "abc";
       if (cycle == 0) {
@@ -205,6 +276,21 @@ int main(int argc,char** argv) {
          bool backup=false;for(const auto& file:fs::directory_iterator(output))if(file.path().filename().string().starts_with("scores.legacy-")){
             std::ifstream in(file.path());assert(std::string(std::istreambuf_iterator<char>(in),{})==legacy);backup=true;
          }assert(backup);
+      }else if(cycle==4){
+         Idle();Start();Complete(100);SettleSync(1);
+         // A slow website stops neither the game nor the next saves.
+         delay=400;
+         Start();Complete(200);
+         const auto began=std::chrono::steady_clock::now();
+         for(int i=0;i<20;++i)Frame();
+         assert(std::chrono::steady_clock::now()-began<std::chrono::milliseconds(200)&&Synced()==1);
+         Start();Complete(300);
+         SettleSync(3);
+         delay=0;
+         assert(Games()==3&&requests==3);
+         Event("ScoreTracker/RetryPending:1");Frame();assert(requests==3); // Nothing is sent twice.
+         delay=300;
+         Start();Complete(400);Frame(); // Leaving right after a game still lets its request finish.
       }else{
          Idle();Start();Complete(111);assert(Games()==1&&notices.empty());
          controllerLive = false;
@@ -221,6 +307,7 @@ int main(int argc,char** argv) {
       }
       const auto before=Games(),beforeNotices=notices.size();Event("VPX/OnGameEnd:1");assert(Games()==before&&notices.size()==beforeNotices);
       const auto oldReads=reads;Frame();unload();assert(reads==oldReads&&subscriptions.empty()&&!recorder);
+      if(cycle==4)assert(Synced()==4);
       for(const auto& [id,count]:refs)assert(count==0);
    }
    dlclose(library);fs::remove_all(root);

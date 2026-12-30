@@ -1,12 +1,9 @@
 // license:GPLv3+
 #include "Platform.h"
 #include "GameRecord.h"
-#include "Host.h"
 #import <AppKit/AppKit.h>
 
 namespace ScoreTracker::Viewer::Platform {
-fs::path DataDirectory() { return HomeDirectory() / "Library/Application Support/ScoreTracker"; }
-
 std::optional<std::string> ChooseFolder(void* window, const std::string& title, const std::string& start) {
    @autoreleasepool {
       NSOpenPanel* panel = [NSOpenPanel openPanel];
@@ -28,6 +25,10 @@ void Reveal(const fs::path& path) {
       NSURL* url = [NSURL fileURLWithPath:[NSString stringWithUTF8String:PathUtf8(path).c_str()]];
       [[NSWorkspace sharedWorkspace] activateFileViewerSelectingURLs:@[url]];
    }
+}
+
+void OpenUrl(const std::string& url) {
+   @autoreleasepool { [[NSWorkspace sharedWorkspace] openURL:[NSURL URLWithString:@(url.c_str())]]; }
 }
 
 void Maximize(void* window) {

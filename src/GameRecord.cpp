@@ -54,7 +54,7 @@ nlohmann::ordered_json GameJson(const CompletedGameRecord& g) {
 }
 bool ValidGameJson(const nlohmann::json& g) {
    if (!g.is_object()) return false;
-   static const std::set<std::string> fields {"id", "table", "rom", "vpx_hash", "rom_hash", "started_at", "ended_at", "duration_ms", "scores"};
+   static const std::set<std::string> fields {"id", "table", "rom", "vpx_hash", "rom_hash", "started_at", "ended_at", "duration_ms", "scores", "synced", "sync_error"};
    for (auto it = g.begin(); it != g.end(); ++it) if (!fields.contains(it.key())) return false;
    const auto text = [&](const char* key) { return g.contains(key) && g[key].is_string() && !g[key].get_ref<const std::string&>().empty(); };
    if (!text("id") || !text("table") || !text("started_at") || !text("ended_at")) return false;
@@ -79,6 +79,8 @@ bool ValidGameJson(const nlohmann::json& g) {
       return hash.size() == 64 && hash.find_first_not_of("0123456789abcdef") == std::string::npos;
    };
    if (!validHash("vpx_hash") || !validHash("rom_hash") || (g["rom"].is_null() && g.contains("rom_hash"))) return false;
+   if (g.contains("synced") && g["synced"] != true) return false;
+   if (g.contains("sync_error") && !text("sync_error")) return false;
    if (!g.contains("duration_ms") || !g["duration_ms"].is_number_integer() || g["duration_ms"].get<int64_t>() < 0) return false;
    if (!g.contains("scores") || !g["scores"].is_array() || g["scores"].empty() || g["scores"].size() > 8) return false;
    unsigned player = 0;

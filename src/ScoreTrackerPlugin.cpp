@@ -2,12 +2,14 @@
 #include "common.h"
 #include "FileHashes.h"
 #include "NotificationOverlay.h"
+#include "OnlineSync.h"
 #include "ScoresFileWriter.h"
 #include "ScriptRecorder.h"
 #include "PinMameCapture.h"
 #include "plugins/ControllerPlugin.h"
 #include "plugins/PluginStrings.h"
 #include "plugins/VPXPlugin.h"
+#include <atomic>
 #include <chrono>
 #include <cstdlib>
 #include <deque>
@@ -46,6 +48,9 @@ static std::set<std::filesystem::path> outputDirectories;
 // Tables on a network drive take seconds to save, so finished games are written off the main thread.
 struct SaveResult { CompletedGameRecord record; StorageReport report; bool committed = false; };
 static std::future<SaveResult> runningSave;
+static std::future<SyncResult> runningSync;
+static std::set<std::filesystem::path> syncQueue;
+static std::atomic<bool> stopSync = false;
 MSGPI_STRING_VAL_SETTING(outputFolder, "OutputFolder", "Scores Output Folder",
    "Folder containing scores.json; empty writes beside the VPX table.", true, "", 1024);
 MSGPI_BOOL_VAL_SETTING(notifications, "Notifications", "Notifications",
@@ -123,11 +128,33 @@ static void LogReport(const StorageReport& report, const std::filesystem::path& 
    if (!report.archivedHistory.empty()) LOGI("Experimental history preserved at %s", PathUtf8(report.archivedHistory).c_str());
    if (!report.error.empty()) LOGE("Score storage failed in %s: %s", PathUtf8(directory).c_str(), report.error.c_str());
 }
+static void QueueSync(const std::filesystem::path& directory) {
+   if (!directory.empty()) syncQueue.insert(directory / "scores.json");
+}
+// Sending never delays the game: one request at a time, in the background.
+static void ContinueSync() {
+   if (runningSync.valid()) {
+      if (runningSync.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
+      const auto result = runningSync.get();
+      if (!result.games.empty()) LOGI("Online Sync: %u game(s) sent", unsigned(result.games.size()));
+      if (!result.error.empty()) LOGW("Online Sync: %s. The games will be sent another time.", result.error.c_str());
+   }
+   if (syncQueue.empty() || stopping) return;
+   try {
+      runningSync = std::async(std::launch::async, [histories = std::vector(syncQueue.begin(), syncQueue.end())] {
+         return SyncGames(DataDirectory(), histories, stopSync);
+      });
+   } catch (const std::system_error& error) {
+      LOGW("Online Sync: %s", error.what());
+   }
+   syncQueue.clear();
+}
 static bool ReportSave(const SaveResult& result) {
    const auto& [record, report, committed] = result;
    const auto directory = OutputDirectory(record);
    LogReport(report, directory);
    savedGames += report.savedGames;
+   if (report.savedGames) QueueSync(directory);
    if (!committed) {
       pendingRecords[record.id] = record;
       Notify("save-error:" + record.id, report.requestedGameSaved
@@ -194,6 +221,7 @@ static void RetryDirectory(const std::filesystem::path& directory) {
    const bool recovered = ScoresFileWriter::RetryPending(directory, &report);
    LogReport(report, directory);
    savedGames += report.savedGames;
+   if (report.savedGames) QueueSync(directory);
    if (report.savedGames)
       Notify("recovered:" + PathUtf8(directory) + ":" + std::to_string(savedGames),
          "ScoreTracker: recovered and saved " + std::to_string(report.savedGames) + " game(s).");
@@ -228,6 +256,7 @@ static void OnFrame(unsigned, void*, void*) {
    if (notifications_Val) scoreSavedOverlay.Update();
    else scoreSavedOverlay.Hide();
    FinishSave(false);
+   ContinueSync();
    try {
       if (stateSources) {
          for (auto& [endpoint, machine] : machines) {
@@ -265,6 +294,7 @@ static void OnTableStart(unsigned, void*, void*) {
    LogReport(report, directory);
    if (!usable)
       Notify("history:" + PathUtf8(directory), "ScoreTracker: scores.json is incompatible or unreadable; history preserved.");
+   QueueSync(directory); // Games saved while offline or before sync was turned on.
    FlushNotices();
 }
 static void OnTableEnd(unsigned, void*, void*) {
@@ -272,6 +302,7 @@ static void OnTableEnd(unsigned, void*, void*) {
    scoreSavedOverlay.Hide();
    for (auto& [endpoint, machine] : machines) machine.capture.Reset();
    Retry(0, nullptr, nullptr);
+   ContinueSync();
    romHashes.clear(); vpxHash = {};
    LOGI("Table score summary: received=%u, saved=%u, memory_pending=%u",
       unsigned(receivedResults.size()), unsigned(savedGames), unsigned(pendingRecords.size()));
@@ -282,7 +313,7 @@ static void OnTableEnd(unsigned, void*, void*) {
 }
 using namespace ScoreTracker;
 MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginLoad(uint32_t sessionId, const MsgPluginAPI* api) {
-   msgApi = api; endpointId = sessionId; stopping = false; tableActive = false;
+   msgApi = api; endpointId = sessionId; stopping = false; stopSync = false; tableActive = false;
    pendingNotices.clear(); announcedNotices.clear(); receivedResults.clear(); savedGames = 0;
    machines.clear(); outputDirectories.clear(); pendingRecords.clear(); cachedTablePath.clear();
    LPISetup(endpointId, msgApi);
@@ -321,10 +352,13 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginLoad(uint32_t sessionId, const MsgP
    Retry(0, nullptr, nullptr);
 }
 MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginUnload() {
-   stopping = true; tableActive = false;
+   stopping = true; tableActive = false; stopSync = true;
    scoreSavedOverlay.Hide();
    Retry(0, nullptr, nullptr);
    romHashes.clear(); vpxHash = {};
+   if (runningSync.valid()) runningSync.wait();
+   runningSync = {};
+   syncQueue.clear();
    if (!pendingRecords.empty()) LOGE("Unloading with %u completed results not confirmed saved; inspect the pending journal and preceding errors", unsigned(pendingRecords.size()));
    ScriptRecorder::Enabled = false; ++ScriptRecorder::Generation;
    if (scriptApi) UnregisterRecorder(scriptApi);

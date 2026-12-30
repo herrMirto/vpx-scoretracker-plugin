@@ -4,6 +4,7 @@
 #include "HistoryFile.h"
 #include "Host.h"
 #include "Nvram.h"
+#include "OnlineSync.h"
 #include "Scores.h"
 #include "../../third-party/picosha2/picosha2.h"
 #include <atomic>
@@ -63,7 +64,7 @@ struct Server::Impl {
    std::string token, address, url, scriptHash;
    fs::path configPath, logPath;
    Settings settings;
-   std::mutex settingsMutex, logMutex;
+   std::mutex settingsMutex, logMutex, syncMutex;
    std::atomic<bool> selecting {false}, closing {false};
    httplib::Server http;
    std::thread thread;
@@ -135,8 +136,16 @@ struct Server::Impl {
       response.status = status;
       response.set_content(value.dump(), "application/json");
    }
-   static Json Body(const httplib::Request& request) {
-      if (request.body.size() > 65536) throw std::runtime_error("Request too large");
+   Json Online() {
+      if (!desktop) return {{"available", false}};
+      const auto player = LoadPlayer(options.data);
+      const auto id = PlayerId(player.key);
+      std::string code = id.substr(0, 4);
+      for (char& c : code) if (c >= 'a') c = char(c - 'a' + 'A');
+      return {{"available", true}, {"enabled", player.enabled}, {"name", player.name}, {"defaultName", "User " + code}};
+   }
+   static Json Body(const httplib::Request& request, size_t limit = 65536) {
+      if (request.body.size() > limit) throw std::runtime_error("Request too large");
       return request.body.empty() ? Json::object() : Json::parse(request.body);
    }
    fs::path Tables() {
@@ -245,6 +254,25 @@ struct Server::Impl {
          const auto id = value.contains("scoreId") && value["scoreId"].is_string() ? value["scoreId"].get<std::string>() : std::string{};
          RemoveGame(Tables(), value["scoreSource"].get<std::string>(), id);
          Send(response, {{"removed", true}});
+      });
+      http.Get("/api/online", [this](const httplib::Request&, httplib::Response& response) { Send(response, Online()); });
+      http.Post("/api/online", [this](const httplib::Request& request, httplib::Response& response) {
+         const auto value = Body(request);
+         SavePlayer(options.data, value.at("enabled").get<bool>(), value.at("name").get<std::string>());
+         Send(response, Online());
+      });
+      http.Post("/api/online/sync", [this](const httplib::Request& request, httplib::Response& response) {
+         const auto value = Body(request, 4 * 1024 * 1024);
+         std::vector<fs::path> histories;
+         for (const auto& source : value.at("sources")) histories.push_back(ResolveSource(Tables(), source.get<std::string>()));
+         std::lock_guard lock(syncMutex);
+         const auto result = SyncGames(options.data, histories, closing, true);
+         Log({{"event", "online.sync"}, {"games", result.games.size()}, {"error", result.error}});
+         Send(response, {{"games", result.games.empty() ? Json::object() : Json(result.games)}, {"error", result.error}});
+      });
+      http.Post("/api/online/open", [this](const httplib::Request&, httplib::Response& response) {
+         if (options.hooks.open) options.hooks.open(SiteUrl() + "/players/" + PlayerId(LoadPlayer(options.data).key));
+         Send(response, nullptr);
       });
       http.Post("/api/show-window", [this](const httplib::Request&, httplib::Response& response) {
          if (options.hooks.show) options.hooks.show();

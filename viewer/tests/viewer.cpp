@@ -4,6 +4,7 @@
 #include "HistoryFile.h"
 #include "Host.h"
 #include "Nvram.h"
+#include "OnlineSync.h"
 #include "Scores.h"
 #include <atomic>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <future>
 #include <thread>
+#include <httplib.h>
 
 using namespace ScoreTracker;
 using namespace ScoreTracker::Viewer;
@@ -136,6 +138,127 @@ void Nvram() {
    CHECK(LoadNvram(t.root / "Tables", "AFM/scores.json", "afm_113b", {}).dump() == document.dump());
    CHECK(FindDirectory(t.root / "Tables/AFM/pinmame/memmaps").has_value());
 }
+
+// A stand-in for the website, so the tests never send anything to the real one.
+struct Website {
+   httplib::Server http;
+   std::thread thread;
+   std::vector<Json> bodies;
+   std::string key;
+   int status = 200;
+   std::function<void()> during;
+   Website() {
+      http.Post("/api/v1/games", [this](const httplib::Request& request, httplib::Response& response) {
+         key = request.get_header_value("Authorization");
+         bodies.push_back(Json::parse(request.body));
+         if (during) during();
+         Json results = Json::array();
+         for (const auto& game : bodies.back()["games"]) {
+            const bool zero = game["scores"][0]["score"] == 0;
+            results.push_back(zero ? Json{{"id", game["id"]}, {"status", "rejected"}, {"reason", "The score is zero."}}
+               : Json{{"id", game["id"]}, {"status", "saved"}});
+         }
+         response.status = status;
+         response.set_content(Json{{"player", "x"}, {"results", results}}.dump(), "application/json");
+      });
+      const auto url = "http://127.0.0.1:" + std::to_string(http.bind_to_any_port("127.0.0.1"));
+#ifdef _WIN32
+      _putenv_s("SCORETRACKER_SITE", url.c_str());
+#else
+      setenv("SCORETRACKER_SITE", url.c_str(), 1);
+#endif
+      thread = std::thread([this] { http.listen_after_bind(); });
+      http.wait_until_ready();
+   }
+   ~Website() { Stop(); }
+   void Stop() { http.stop(); if (thread.joinable()) thread.join(); }
+};
+
+void Sync() {
+   Temp t;
+   Website site;
+   const auto data = t.root / "data";
+   const auto one = t.root / "One/scores.json", two = t.root / "Two/scores.json";
+   Json first = Json::array();
+   for (int i = 1; i <= 60; ++i) first.push_back(Game(i, {i}));
+   Write(one, Json{{"games", first}}.dump());
+   Write(two, Json{{"games", {Game(100, {0}), Game(101, {9007199254740993LL, 5})}}}.dump());
+   const std::vector<fs::path> all {one, two, t.root / "Missing/scores.json"};
+   std::atomic<bool> stop {false};
+
+   // Off until the person turns it on, and the key never changes.
+   const auto player = LoadPlayer(data);
+   CHECK(!player.enabled && player.name.empty() && player.key.size() == 64);
+   const auto before = Read(one);
+   CHECK(SyncGames(data, all, stop, true).games.empty());
+   CHECK(site.bodies.empty() && Read(one) == before);
+   CHECK(LoadPlayer(data).key == player.key);
+   CHECK(Throws([&] { SavePlayer(data, true, std::string(25, 'x')); }, "24"));
+   std::string accents;
+   for (int i = 0; i < 24; ++i) accents += "\xC3\xA9";
+   CHECK(SavePlayer(data, true, accents).key == player.key);
+   SavePlayer(data, true, "Beto");
+   // The same id the website derives from this key.
+   CHECK(PlayerId(std::string(64, 'a')) == "d369f272ef9e3d9a");
+
+   // No answer: everything stays for the next time.
+   site.status = 500;
+   CHECK(SyncGames(data, all, stop).error.find("500") != std::string::npos);
+   CHECK(Read(one) == before);
+   site.status = 200;
+   site.bodies.clear();
+
+   auto result = SyncGames(data, all, stop);
+   CHECK(result.error.empty() && result.games.size() == 62);
+   CHECK(site.bodies.size() == 2 && site.bodies[0]["games"].size() == 50 && site.bodies[0]["player_name"] == "Beto");
+   CHECK(site.key == "Bearer " + player.key);
+   CHECK(!site.bodies[0]["games"][0].contains("started_at"));
+   CHECK(Read(two).find("9007199254740993") != std::string::npos);
+   const auto snapshot = ScanScores(t.root);
+   CHECK(snapshot["warnings"].empty() && snapshot["games"].size() == 62);
+   int synced = 0;
+   for (const auto& game : snapshot["games"]) {
+      if (game["synced"] == true) ++synced;
+      else CHECK(game["syncError"] == "The score is zero.");
+   }
+   CHECK(synced == 61);
+   const auto marked = Json::parse(Read(two));
+   for (const auto& game : marked["games"]) CHECK(ValidGameJson([&] {
+      auto exact = game; // The plugin must accept its own file with the marks.
+      exact["started_at"] = "2026-11-18T10:00:00.000Z"; exact["ended_at"] = "2026-11-18T10:01:00.000Z";
+      return exact;
+   }()));
+
+   // Nothing is sent twice; a new name still goes out.
+   site.bodies.clear();
+   CHECK(SyncGames(data, all, stop).games.empty() && site.bodies.empty());
+   SyncGames(data, all, stop, true);
+   CHECK(site.bodies.size() == 1 && site.bodies[0]["games"].empty());
+
+   // A game removed, and another saved, while the request is on its way.
+   Write(one, Json{{"games", {Game(1, {1}), Game(2, {2})}}}.dump());
+   site.during = [&] { Write(one, Json{{"games", {Game(2, {2}), Game(3, {3})}}}.dump()); };
+   SyncGames(data, {one}, stop);
+   site.during = {};
+   const auto games = Json::parse(Read(one))["games"];
+   CHECK(games.size() == 2 && games[0]["synced"] == true && !games[1].contains("synced"));
+
+   // Turning it off in the Viewer stops a sync that is already running in VPX.
+   Write(one, Json{{"games", first}}.dump());
+   site.bodies.clear();
+   site.during = [&] { SavePlayer(data, false, "Beto"); };
+   CHECK(SyncGames(data, {one}, stop).games.size() == 50);
+   CHECK(site.bodies.size() == 1);
+   site.during = {};
+   SavePlayer(data, true, "Beto");
+   stop = true;
+   site.bodies.clear();
+   Write(one, Json{{"games", first}}.dump());
+   CHECK(SyncGames(data, {one}, stop).games.size() == 50 && site.bodies.size() == 1); // Only the first request.
+   stop = false;
+   site.Stop();
+   CHECK(SyncGames(data, {one}, stop).error == "No connection");
+}
 }
 
 int main(int argc, char** argv) {
@@ -145,6 +268,7 @@ int main(int argc, char** argv) {
       Remove();
       Malformed();
       Nvram();
+      Sync();
       // Optional: representative upstream pinball-memory-maps must load.
       if (const char* maps = std::getenv("SCORETRACKER_MAPS_ROOT"); maps && *maps)
          for (const char* rom : {"taf_l7", "afm_113", "fh_l9", "t2_l8", "acd_170"}) LoadMap(Utf8Path(maps), rom);

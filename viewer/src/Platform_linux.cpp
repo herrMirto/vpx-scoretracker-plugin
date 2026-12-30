@@ -1,15 +1,8 @@
 // license:GPLv3+
 #include "Platform.h"
-#include "GameRecord.h"
-#include "Host.h"
 #include <gtk/gtk.h>
 
 namespace ScoreTracker::Viewer::Platform {
-fs::path DataDirectory() {
-   const auto xdg = Environment("XDG_DATA_HOME");
-   return (xdg.empty() ? HomeDirectory() / ".local/share" : Utf8Path(xdg)) / "ScoreTracker";
-}
-
 std::optional<std::string> ChooseFolder(void* window, const std::string& title, const std::string& start) {
    GtkFileChooserNative* dialog = gtk_file_chooser_native_new(title.c_str(), GTK_WINDOW(window),
       GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, "_Choose", "_Cancel");
@@ -31,6 +24,8 @@ void Reveal(const fs::path& path) {
    g_app_info_launch_default_for_uri(uri, nullptr, nullptr);
    g_free(uri);
 }
+
+void OpenUrl(const std::string& url) { g_app_info_launch_default_for_uri(url.c_str(), nullptr, nullptr); }
 
 void Maximize(void* window) { gtk_window_maximize(GTK_WINDOW(window)); }
 

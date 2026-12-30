@@ -1,7 +1,7 @@
 # ScoreTracker Viewer
 
 The desktop app that shows every `scores.json` under your tables folder. It only
-changes a file when you delete a game.
+changes a file when you delete a game, or to mark the games sent by Online Sync.
 
 ## Build
 
@@ -37,6 +37,9 @@ SCORETRACKER_VIEWER=build/viewer/scoretracker-viewer/ScoreTracker.app/Contents/M
 Set `SCORETRACKER_MAPS_ROOT` to a
 [pinball-memory-maps](https://github.com/tomlogic/pinball-memory-maps) checkout to
 also test real maps.
+
+Set `SCORETRACKER_SITE` (for example `http://localhost:8787`) to make the plugin and the
+Viewer send scores to a local copy of the website.
 
 ## Service mode
 

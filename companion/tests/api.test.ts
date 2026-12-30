@@ -6,7 +6,8 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { request as httpRequest } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 const viewer = process.env.SCORETRACKER_VIEWER;
 const children = new Set<ChildProcess>();
@@ -23,8 +24,20 @@ async function until<T>(label: string, child: ChildProcess, probe: () => Promise
   }
   throw new Error(`Timed out waiting for ${label}`);
 }
+// A stand-in for the website, so the tests never send anything to the real one.
+const uploads: {key?: string; body: any}[] = [];
+const website = createServer(async (request, response) => {
+  let text = '';
+  for await (const chunk of request) text += chunk;
+  const body = JSON.parse(text);
+  uploads.push({key: request.headers.authorization, body});
+  response.end(JSON.stringify({player: 'x', results: body.games.map((game: {id: string}) => ({id: game.id, status: 'saved'}))}));
+});
+await new Promise<void>(resolve => website.listen(0, '127.0.0.1', resolve));
+website.unref();
+const site = `http://127.0.0.1:${(website.address() as AddressInfo).port}`;
 function launch(args: string[]): ChildProcess {
-  const child = spawn(viewer!, args, {stdio: ['ignore', 'inherit', 'inherit']});
+  const child = spawn(viewer!, args, {stdio: ['ignore', 'inherit', 'inherit'], env: {...process.env, SCORETRACKER_SITE: site}});
   children.add(child);
   child.once('exit', () => children.delete(child));
   return child;
@@ -95,6 +108,20 @@ test('desktop API preserves settings, streams histories, guards sessions and del
   assert.equal(await status(request('/api/nvram?rom=afm_113b&scoreSource=../settings.json')), 400);
   assert.equal(await status(request('/api/remove-game', 'POST', {scoreSource: 'scores.json', scoreId: '0'.repeat(32)})), 400);
   assert.equal(await readFile(join(tables, 'scores.json'), 'utf8'), example);
+  step('online sync');
+  const online = async (path: string, body: unknown) => (await request(path, 'POST', body)).json();
+  const off = await (await request('/api/online')).json();
+  assert.deepEqual(off, {available: true, enabled: false, name: '', defaultName: off.defaultName});
+  assert.match(off.defaultName, /^User [0-9A-F]{4}$/);
+  assert.deepEqual(await online('/api/online/sync', {sources: ['scores.json']}), {games: {}, error: ''});
+  assert.equal(uploads.length, 0);
+  assert.equal(await status(request('/api/online', 'POST', {enabled: true, name: 'x'.repeat(25)})), 400);
+  assert.equal(await status(request('/api/online/sync', 'POST', {sources: ['../settings.json']})), 400);
+  assert.equal((await online('/api/online', {enabled: true, name: 'Beto'})).enabled, true);
+  assert.deepEqual(await online('/api/online/sync', {sources: ['scores.json']}), {games: {[snapshot.games[0].scoreId]: ''}, error: ''});
+  assert.equal(uploads.length, 1); assert.equal(uploads[0].body.player_name, 'Beto');
+  assert.match(uploads[0].key ?? '', /^Bearer [0-9a-f]{64}$/);
+  assert.equal((await (await request('/api/scores')).json()).games[0].synced, true);
   step('log and removal');
   assert.equal(await status(request('/api/log', 'POST', {event: 'integration-test'})), 200);
   assert.match(await readFile(join(data, 'scoretracker-viewer.log'), 'utf8'), /integration-test/);
@@ -121,7 +148,8 @@ test('service mode is read-only for every mutation endpoint', {skip: !viewer, ti
   const child = await startService(['--service', '--listen', `127.0.0.1:${port}`, '--tables-root', data, '--data-dir', data], url);
   t.after(() => stop(child));
   assert.equal(await status(fetch(new URL('/api/health', url))), 200);
-  for (const path of ['/api/config', '/api/choose-folder', '/api/remove-game', '/api/show-window', '/api/log', '/api/reveal-log', '/api/quit']) {
+  assert.deepEqual(await (await fetch(new URL('/api/online', url))).json(), {available: false});
+  for (const path of ['/api/config', '/api/online', '/api/online/sync', '/api/online/open', '/api/choose-folder', '/api/remove-game', '/api/show-window', '/api/log', '/api/reveal-log', '/api/quit']) {
     assert.equal(await status(fetch(new URL(path, url), {method: 'POST', body: '{}'})), 403, path);
   }
   assert.deepEqual(await (await fetch(new URL('/api/config', url))).json(), {tablesRoot: data, mapsRoot: '', vpxRoot: '/usr/bin/vpinball', configurable: false, native: false, readOnly: true});

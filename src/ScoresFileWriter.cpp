@@ -55,8 +55,10 @@ Json ReadHistory(const fs::path& path, StorageReport* report = nullptr) {
    return document;
 }
 bool Insert(Json& history, const Json& game) {
-   for (const auto& existing : history["games"]) {
+   for (auto existing : history["games"]) {
       if (existing["id"] != game["id"]) continue;
+      existing.erase("synced");
+      existing.erase("sync_error");
       if (nlohmann::json(existing) != nlohmann::json(game)) throw std::runtime_error("Conflicting completed-game id");
       return false;
    }

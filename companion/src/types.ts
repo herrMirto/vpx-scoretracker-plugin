@@ -10,6 +10,8 @@ export interface GameRecord {
   sourceIndex: number;
   vpxFileName: string | null;
   vpxFileHash: string | null;
+  synced: boolean;
+  syncError: string | null;
 }
 
 export interface ScanWarning {
@@ -37,3 +39,5 @@ export interface NvramDocument {
   rom: string;
   highScores: MachineHighScore[];
 }
+
+export type OnlineState = { available: false } | { available: true; enabled: boolean; name: string; defaultName: string };

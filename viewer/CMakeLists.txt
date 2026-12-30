@@ -17,10 +17,10 @@ add_custom_command(OUTPUT "${VIEWER_HTML_SOURCE}"
 
 set(VIEWER_CORE_SOURCES
    src/Host.cpp src/Host.h src/Nvram.cpp src/Nvram.h src/Scores.cpp src/Scores.h src/Server.cpp src/Server.h
-   ../src/GameRecord.cpp ../src/HistoryFile.cpp ../src/FileHashes.cpp)
+   ../src/FileHashes.cpp)
 add_library(ScoreTrackerViewerCore STATIC ${VIEWER_CORE_SOURCES})
 target_include_directories(ScoreTrackerViewerCore PUBLIC src ../src ../third-party/include "${VIEWER_DEPS}/include")
-target_link_libraries(ScoreTrackerViewerCore PUBLIC Threads::Threads)
+target_link_libraries(ScoreTrackerViewerCore PUBLIC ScoreTrackerSync Threads::Threads)
 if(WIN32)
    target_compile_definitions(ScoreTrackerViewerCore PUBLIC _WIN32_WINNT=0x0A00 NOMINMAX)
    target_link_libraries(ScoreTrackerViewerCore PUBLIC ws2_32 crypt32)
@@ -42,7 +42,6 @@ else()
    set_target_properties(ScoreTrackerViewer PROPERTIES OUTPUT_NAME scoretracker-viewer)
 endif()
 if(APPLE)
-   enable_language(OBJCXX)
    set_source_files_properties(src/Platform_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
    target_link_libraries(ScoreTrackerViewer PRIVATE "-framework Cocoa" "-framework WebKit")
    set_source_files_properties(icons/icon.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)

@@ -87,7 +87,8 @@ Json Records(const Json& document, const std::string& source) {
       records.push_back({{"scoreId", game["id"]}, {"date", game["ended_at"]},
          {"rom", game["rom"].is_null() ? Json("") : game["rom"]}, {"scores", points},
          {"gameDuration", *duration / 1000}, {"gameState", nullptr}, {"table", PathUtf8(table.stem())},
-         {"source", source}, {"sourceIndex", index++}, {"vpxFileName", game["table"]}, {"vpxFileHash", nullptr}});
+         {"source", source}, {"sourceIndex", index++}, {"vpxFileName", game["table"]}, {"vpxFileHash", nullptr},
+         {"synced", game.value("synced", Json{}) == true}, {"syncError", text("sync_error") ? game["sync_error"] : Json(nullptr)}});
    }
    return records;
 }

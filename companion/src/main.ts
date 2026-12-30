@@ -2,7 +2,7 @@ import { backend, request, post, cancelScan, scanScores, type Configuration } fr
 import packageMetadata from "../package.json";
 import { normalizeTableIdentity, selectVPinPlayItem, type LookupAttempt, type VPinPlayItem } from "./media-match.ts";
 import "./styles.css";
-import type { GameRecord, NvramDocument, ScanSnapshot } from "./types";
+import type { GameRecord, NvramDocument, OnlineState, ScanSnapshot } from "./types";
 
 let desktopMode = false;
 let readOnly = true;
@@ -99,6 +99,10 @@ let tableSort: "recent" | "name" | "games" = "recent";
 let detailTab: "overview" | "history" = "overview";
 let chartRange: "all" | "5" = "all";
 let selectedScoreIndex = -1;
+let online: OnlineState = { available: false };
+let syncing = false;
+let syncError = "";
+let nameDraft: string | null = null;
 const loggedWheelResults = new Set<string>();
 
 function number(value: number): string {
@@ -171,7 +175,7 @@ function selectedRom(): string | null {
 }
 
 function render(): void {
-  const activeSearch = document.activeElement instanceof HTMLInputElement && document.activeElement.id === "search" ? document.activeElement : null;
+  const activeSearch = document.activeElement instanceof HTMLInputElement && ["search", "online-name"].includes(document.activeElement.id) ? document.activeElement : null;
   const selection = activeSearch ? [activeSearch.selectionStart, activeSearch.selectionEnd] : null;
   const root = preferences.getItem(TABLES_ROOT_KEY) ?? "";
   const tableList = tables();
@@ -190,7 +194,7 @@ function render(): void {
 
   wireEvents();
   if (selection) {
-    const input = document.querySelector<HTMLInputElement>("#search");
+    const input = document.querySelector<HTMLInputElement>(`#${activeSearch!.id}`);
     input?.focus();
     input?.setSelectionRange(selection[0], selection[1]);
   }
@@ -228,7 +232,36 @@ function renderNotices(): string {
 
 
 function renderFooter(): string {
-  return '<footer class="footer"><span>Scores stored locally</span></footer>';
+  return `<footer class="footer"><span>${online.available && online.enabled ? "Scores stored locally and synced online" : "Scores stored locally"}</span></footer>`;
+}
+
+function unsyncedGames(): GameRecord[] {
+  return (snapshot?.games ?? []).filter(game => !game.synced && !game.syncError);
+}
+function gameCount(count: number): string { return `${number(count)} ${count === 1 ? "game" : "games"}`; }
+
+function onlineStatus(): string {
+  if (!online.available || !online.enabled) return "Off";
+  if (syncing) return "Syncing…";
+  const waiting = unsyncedGames().length;
+  if (waiting) return `${gameCount(waiting)} not synced${syncError ? ` · ${syncError}` : ""}`;
+  return syncError || (snapshot?.games.length ? "All games synced" : "On");
+}
+
+function renderOnlineSync(): string {
+  if (!online.available) return "";
+  const page = online.enabled && snapshot?.games.some(game => game.synced);
+  return `<section class="online-sync" aria-label="Online Sync">
+    <button id="online-toggle" class="switch" type="button" role="switch" aria-checked="${online.enabled}" aria-labelledby="online-title" ${busy || syncing ? "disabled" : ""}><span></span></button>
+    <div class="online-copy"><strong id="online-title">Online Sync</strong><span id="online-status" role="status">${esc(onlineStatus())}</span></div>
+    ${page ? '<button id="online-page" class="online-link" type="button">My page <b aria-hidden="true">↗</b></button>' : ""}
+    <form id="online-form"><label for="online-name">Name</label><input id="online-name" maxlength="24" autocomplete="off" placeholder="${esc(online.defaultName)}" value="${esc(nameDraft ?? online.name)}"><button class="button secondary" type="submit" ${syncing ? "disabled" : ""}>Save</button></form>
+  </section>`;
+}
+
+function renderSyncCell(game: GameRecord): string {
+  if (game.synced) return "Synced";
+  return game.syncError ? `<span title="${esc(game.syncError)}">Not accepted</span>` : "Not synced";
 }
 
 function visibleTables(tableList: TableHistory[]): TableHistory[] {
@@ -250,7 +283,7 @@ function renderOverview(tableList: TableHistory[]): string {
   const totalTime = games.reduce((sum, game) => sum + (game.gameDuration ?? 0), 0);
   const recent = tableList[0];
   const best = recent?.entries.find(entry => entry.score === recent.best);
-  return `<div class="heading"><div><div class="overline">Local scores</div><h1>Tables</h1></div>
+  return `${renderOnlineSync()}<div class="heading"><div><div class="overline">Local scores</div><h1>Tables</h1></div>
     <div class="heading-meta"><div><strong>${number(tableList.length)}</strong><small>Played tables</small></div><div><strong>${number(games.length)}</strong><small>Completed games</small></div><div><strong>${duration(totalTime)}</strong><small>Time played</small></div></div></div>
     ${recent && best ? `<section class="highlights" aria-label="Collection highlights">
       <article class="feature"><div class="feature-art"><div class="orbit"></div>${renderWheel(recent, "feature-wheel")}</div>
@@ -563,7 +596,7 @@ function renderChartLeaderboard(table: TableHistory, targets: ChartTarget[]): st
 function renderScoreHistory(entries: ScoreEntry[]): string {
   const best = Math.max(...entries.map(entry => entry.score));
   const bestIndex = entries.findIndex(entry => entry.score === best);
-  return `<div class="history-scroll"><table class="history-table"><thead><tr><th>Played</th><th>Player</th><th class="score">Final score</th><th>Duration</th>${readOnly ? "" : '<th><span class="sr-only">Actions</span></th>'}</tr></thead><tbody>${entries.map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => `<tr data-game="${index}" tabindex="0" aria-label="Select ${esc(date(entry.date))}, player ${entry.player}, ${number(entry.score)} points" class="${selectedScoreIndex === index ? "selected" : ""}"><td>${esc(fullDate(entry.date))}<small>${esc(time(entry.date))}</small></td><td>P${entry.player}${index === bestIndex ? ' <span class="pill">PB</span>' : ""}</td><td class="score">${number(entry.score)}</td><td>${duration(entry.duration)}</td>${readOnly ? "" : `<td><button class="score-remove" type="button" data-source="${esc(entry.game.source)}" data-index="${entry.game.sourceIndex}" data-score-id="${esc(entry.game.scoreId ?? "")}" aria-label="Remove this game from history">Remove</button></td>`}</tr>`).join("")}</tbody></table></div>`;
+  return `<div class="history-scroll"><table class="history-table"><thead><tr><th>Played</th><th>Player</th><th class="score">Final score</th><th>Duration</th>${online.available ? "<th>Online</th>" : ""}${readOnly ? "" : '<th><span class="sr-only">Actions</span></th>'}</tr></thead><tbody>${entries.map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => `<tr data-game="${index}" tabindex="0" aria-label="Select ${esc(date(entry.date))}, player ${entry.player}, ${number(entry.score)} points" class="${selectedScoreIndex === index ? "selected" : ""}"><td>${esc(fullDate(entry.date))}<small>${esc(time(entry.date))}</small></td><td>P${entry.player}${index === bestIndex ? ' <span class="pill">PB</span>' : ""}</td><td class="score">${number(entry.score)}</td><td>${duration(entry.duration)}</td>${online.available ? `<td>${renderSyncCell(entry.game)}</td>` : ""}${readOnly ? "" : `<td><button class="score-remove" type="button" data-source="${esc(entry.game.source)}" data-index="${entry.game.sourceIndex}" data-score-id="${esc(entry.game.scoreId ?? "")}" aria-label="Remove this game from history">Remove</button></td>`}</tr>`).join("")}</tbody></table></div>`;
 }
 
 function renderSetup(root: string): string {
@@ -670,6 +703,10 @@ function wireEvents(): void {
   });
   wireScorePointTooltips();
   wireArtwork();
+  document.querySelector("#online-toggle")?.addEventListener("click", () => { void toggleOnlineSync(); });
+  document.querySelector("#online-page")?.addEventListener("click", () => { void post("/api/online/open").catch(showError); });
+  document.querySelector<HTMLInputElement>("#online-name")?.addEventListener("input", event => { nameDraft = (event.target as HTMLInputElement).value; });
+  document.querySelector<HTMLFormElement>("#online-form")?.addEventListener("submit", event => { event.preventDefault(); void saveOnlineName(); });
   document.querySelectorAll<HTMLButtonElement>(".score-remove").forEach((button) => {
     button.addEventListener("click", (event) => { event.stopPropagation(); void removeGame(button); });
   });
@@ -767,6 +804,57 @@ function adoptConfig(config: Configuration): void {
   webConfigurable = config.configurable; webConfigLoaded = true; vpxRoot = config.vpxRoot;
   preferences.setItem(TABLES_ROOT_KEY, config.tablesRoot);
 }
+// The Viewer's macOS window has no window.confirm.
+function ask(title: string, text: string, action: string): Promise<boolean> {
+  const dialog = document.createElement("dialog");
+  dialog.className = "ask panel";
+  dialog.setAttribute("aria-labelledby", "ask-title");
+  dialog.innerHTML = `<form method="dialog"><h2 id="ask-title">${esc(title)}</h2><p>${esc(text)}</p><div><button class="button secondary" value="">Cancel</button><button class="button primary" value="yes">${esc(action)}</button></div></form>`;
+  document.body.append(dialog);
+  dialog.showModal();
+  return new Promise(resolve => dialog.addEventListener("close", () => { dialog.remove(); resolve(dialog.returnValue === "yes"); }));
+}
+function showError(error: unknown): void {
+  fatalError = error instanceof Error ? error.message : String(error);
+  render();
+}
+async function toggleOnlineSync(): Promise<void> {
+  if (!online.available || busy || syncing) return;
+  const waiting = unsyncedGames().length;
+  const agreed = online.enabled || await (waiting
+    ? ask(`Sync ${gameCount(waiting)}?`, "Your scores will be public on vpinscoretracker.com. To leave a game out, cancel and remove it first.", "Sync")
+    : ask("Turn on Online Sync?", "Your scores will be public on vpinscoretracker.com.", "Turn on"));
+  if (!agreed) return;
+  try {
+    online = await post<OnlineState>("/api/online", { enabled: !online.enabled, name: online.name });
+    await syncOnline();
+  } catch (error) { showError(error); }
+}
+async function saveOnlineName(): Promise<void> {
+  if (!online.available || syncing) return;
+  try {
+    online = await post<OnlineState>("/api/online", { enabled: online.enabled, name: (nameDraft ?? online.name).trim() });
+    nameDraft = null;
+    await syncOnline();
+  } catch (error) { showError(error); }
+}
+async function syncOnline(): Promise<void> {
+  if (!online.available || syncing) return;
+  syncError = "";
+  if (!online.enabled) { render(); return; }
+  syncing = true; render();
+  try {
+    const sources = [...new Set(unsyncedGames().map(game => game.source))];
+    const result = await post<{ games: Record<string, string>; error: string }>("/api/online/sync", { sources });
+    for (const game of snapshot?.games ?? []) {
+      const answer = game.scoreId ? result.games[game.scoreId] : undefined;
+      if (answer === "") game.synced = true;
+      else if (answer) game.syncError = answer;
+    }
+    syncError = result.error;
+  } catch (error) { syncError = error instanceof Error ? error.message : String(error); }
+  finally { syncing = false; render(); }
+}
 async function chooseSetupPath(kind: "vpx"): Promise<void> {
   try {
     const result = await post<{path:string} | null>(`/api/choose-folder?kind=${kind}`);
@@ -856,6 +944,7 @@ async function scanConfiguredRoot(): Promise<void> {
     nvram = null;
     render();
   }
+  if (online.available && online.enabled && unsyncedGames().length) await syncOnline();
 }
 
 async function removeGame(button: HTMLButtonElement): Promise<void> {
@@ -866,9 +955,8 @@ async function removeGame(button: HTMLButtonElement): Promise<void> {
   const sourceIndex = Number(button.dataset.index ?? "0");
   const rawId = button.dataset.scoreId ?? "";
   const scoreId = rawId === "" ? null : rawId;
-  if (!window.confirm("Remove this game from your history? It is permanently deleted from scores.json and cannot be undone.")) {
-    return;
-  }
+  const synced = snapshot?.games.some(game => game.scoreId === scoreId && game.synced);
+  if (!await ask("Remove this game?", `It is permanently deleted from scores.json. This cannot be undone.${synced ? " It stays on vpinscoretracker.com." : ""}`, "Remove")) return;
   button.disabled = true;
   try {
     await backend("remove_game", { tablesRoot, scoreSource, sourceIndex, scoreId });
@@ -886,6 +974,10 @@ window.addEventListener("keydown", (event) => {
 async function initialize(): Promise<void> {
   try {
     adoptConfig(await request<Configuration>("/api/config"));
+    online = await request<OnlineState>("/api/online").catch(error => {
+      diagnostic("error", "online.unavailable", errorDetails(error));
+      return { available: false } as const;
+    });
     fatalError = "";
     render();
     if (preferences.getItem(TABLES_ROOT_KEY)) void scanConfiguredRoot();

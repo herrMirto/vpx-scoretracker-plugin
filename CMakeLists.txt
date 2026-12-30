@@ -12,12 +12,35 @@ endif()
 if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third-party/include/plugins/VPXPlugin.h")
    message(FATAL_ERROR "VPX SDK missing; run scripts/stage-sdk.sh first")
 endif()
+# Online Sync, shared by the plugin and the Viewer, uses each system's own network library.
+if(APPLE)
+   enable_language(OBJCXX)
+   set(HTTP_SOURCE src/HttpPost_mac.mm)
+elseif(WIN32)
+   set(HTTP_SOURCE src/HttpPost_win.cpp)
+else()
+   set(HTTP_SOURCE src/HttpPost_linux.cpp)
+endif()
+add_library(ScoreTrackerSync STATIC src/OnlineSync.cpp src/OnlineSync.h src/HttpPost.h ${HTTP_SOURCE}
+   src/GameRecord.cpp src/HistoryFile.cpp)
+set_target_properties(ScoreTrackerSync PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(ScoreTrackerSync PRIVATE src third-party/include)
+if(APPLE)
+   set_source_files_properties(src/HttpPost_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+   target_link_libraries(ScoreTrackerSync PUBLIC "-framework Foundation")
+elseif(WIN32)
+   target_link_libraries(ScoreTrackerSync PUBLIC winhttp)
+   if(MSVC)
+      set_target_properties(ScoreTrackerSync PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+   endif()
+else()
+   target_link_libraries(ScoreTrackerSync PUBLIC ${CMAKE_DL_LIBS})
+endif()
 add_library(ScoreTrackerPlugin MODULE
    src/ScoreTrackerPlugin.cpp src/common.h
-   src/GameRecord.cpp src/GameRecord.h
+   src/GameRecord.h src/HistoryFile.h
    src/ScriptRecorder.cpp src/ScriptRecorder.h
    src/ScoresFileWriter.cpp src/ScoresFileWriter.h
-   src/HistoryFile.cpp src/HistoryFile.h
    src/PinMameCapture.cpp src/PinMameCapture.h
    src/NotificationOverlay.cpp src/NotificationOverlay.h
    src/FileHashes.cpp src/FileHashes.h)
@@ -28,7 +51,7 @@ elseif(APPLE)
    set_target_properties(ScoreTrackerPlugin PROPERTIES SUFFIX .dylib)
 endif()
 find_package(Threads REQUIRED)
-target_link_libraries(ScoreTrackerPlugin PRIVATE Threads::Threads)
+target_link_libraries(ScoreTrackerPlugin PRIVATE ScoreTrackerSync Threads::Threads)
 target_include_directories(ScoreTrackerPlugin PRIVATE src third-party/include)
 target_compile_definitions(ScoreTrackerPlugin PRIVATE SCORETRACKER_VERSION="${SCORETRACKER_VERSION}")
 if(CMAKE_DL_LIBS)

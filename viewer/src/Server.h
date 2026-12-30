@@ -16,6 +16,7 @@ struct DesktopHooks {
    std::function<void()> show;
    std::function<void()> quit;
    std::function<void(const fs::path&)> reveal;
+   std::function<void(const std::string& url)> open;
 };
 struct ServerOptions {
    fs::path data;

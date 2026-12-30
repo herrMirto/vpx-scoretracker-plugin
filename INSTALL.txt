@@ -23,4 +23,8 @@ Notifications           show the "score saved" message
 Scores Output Folder    one folder for all scores.json files
                         (empty: next to each table)
 
+ONLINE SYNC
+Turn it on in the Viewer to publish your scores on vpinscoretracker.com.
+It is off by default.
+
 More: https://github.com/herrMirto/vpx-scoretracker-plugin

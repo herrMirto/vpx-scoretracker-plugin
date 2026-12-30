@@ -1,7 +1,6 @@
 // license:GPLv3+
 #include "Platform.h"
 #include "GameRecord.h"
-#include "Host.h"
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -10,11 +9,6 @@
 #include <shobjidl.h>
 
 namespace ScoreTracker::Viewer::Platform {
-fs::path DataDirectory() {
-   const auto local = Environment("LOCALAPPDATA");
-   return (local.empty() ? HomeDirectory() / "AppData/Local" : Utf8Path(local)) / "ScoreTracker";
-}
-
 std::optional<std::string> ChooseFolder(void* window, const std::string& title, const std::string& start) {
    IFileOpenDialog* dialog = nullptr;
    if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) return std::nullopt;
@@ -48,6 +42,10 @@ void Reveal(const fs::path& path) {
    if (!item) return;
    SHOpenFolderAndSelectItems(item, 0, nullptr, 0);
    ILFree(item);
+}
+
+void OpenUrl(const std::string& url) {
+   ShellExecuteW(nullptr, L"open", Utf8Path(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
 void Maximize(void* window) { ShowWindow(static_cast<HWND>(window), SW_MAXIMIZE); }

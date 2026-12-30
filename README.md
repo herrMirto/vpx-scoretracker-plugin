@@ -59,7 +59,22 @@ high scores:
 
 It uses the tables folder set in VPX; to choose another, click **Folders**.
 
-Your scores stay on your computer. To show table pictures, the Viewer looks up each
+### Online Sync
+
+Turn on **Online Sync** in the Viewer to publish your scores on
+[vpinscoretracker.com](https://vpinscoretracker.com). It is off by default, and there
+is no sign-up: choose a name if you like, or appear as something like `User 7F3A`.
+
+- When you turn it on, the Viewer sends the games not synced yet, after telling you how
+  many there are. From then on, the plugin sends each game when it ends.
+- Turn it off to play without sending anything. Those games are sent when you turn it on
+  again; to leave one out, remove it first.
+- Without internet nothing is lost: the games are sent the next time you open the table or
+  the Viewer.
+- What is sent: your name, the table's file name, ROM, file hashes, and each game's scores,
+  date and duration. Removing a game in the Viewer doesn't remove it from the website.
+
+While it is off, your scores stay on your computer. To show table pictures, the Viewer looks up each
 table's ROM and name on VPinPlay and loads the image from
 [vpinmediadb](https://github.com/superhac/vpinmediadb).
 
@@ -89,7 +104,9 @@ In VPX's Plugin Settings you can turn off the message or keep all scores in one 
 ```
 
 `rom` is `null` for an original table, and a hash is `null` when the file wasn't
-found. Scores can be larger than JavaScript's safe integer range.
+found. Scores can be larger than JavaScript's safe integer range. Online Sync adds
+`"synced": true` to the games it sent, or `sync_error` with the reason when the website
+refused one.
 
 ## Original tables
 
