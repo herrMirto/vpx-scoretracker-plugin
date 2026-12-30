@@ -31,5 +31,6 @@ private:
    int64_t players = 0, lastPlayer = 0, lastBall = 0, ballsPerGame = 0;
    int64_t startUnix = 0, startMono = 0, endUnix = 0, endMono = 0;
    std::optional<int64_t> startCounter;
+   std::vector<int64_t> lastScores;
 };
 }

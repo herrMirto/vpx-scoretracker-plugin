@@ -68,6 +68,26 @@ static void Lifecycle() {
    assert(game && game->scores == std::vector<int64_t>({0,42}));
    s.gameOver = false; s.player = s.ball = 1; assert(!observe(3000000));
    capture.Reset(); s.gameOver = true; assert(!observe(3000001)); // Source loss/close never saves.
+   // Data East, Sega and Stern Whitestar games clear the player count together with the game over flag.
+   for (const bool machineReset : {false, true}) {
+      capture.Reset(); s.scores = {70, 5}; s.players = s.player = s.ball = 0; s.gameOver = true; assert(!observe(4000000));
+      s.gameOver = false; s.players = s.player = s.ball = 1; s.scores = {0, 0}; assert(!observe(4000001));
+      s.ball = 3; s.scores = {500, 0}; assert(!observe(4000002));
+      s.gameOver = true; s.players = s.player = s.ball = 0; s.scores = {machineReset ? 0 : 700, 0};
+      game = observe(4000003);
+      assert(machineReset ? !game && !capture.Active() : game && game->scores == std::vector<int64_t>{700});
+   }
+   // Big Bang Bar counts one ball more, and goes through the players, before the game over flag.
+   for (const bool lastBallPlayed : {true, false}) {
+      capture.Reset(); s.scores = {0, 0}; s.players = 0; s.player = s.ball = 1; s.gameOver = true; assert(!observe(5000000));
+      s.gameOver = false; s.players = 2; s.ballsPerGame = 0; assert(!observe(5000001));
+      s.ballsPerGame = 3; assert(!observe(5000001) && capture.Active()); // Set just after the start.
+      s.ball = 3; s.player = lastBallPlayed ? 2 : 1; s.scores = {30, 40}; assert(!observe(5000002));
+      s.ball = 4; s.player = 1; assert(!observe(5000003) && capture.Active() == lastBallPlayed);
+      s.player = 2; assert(!observe(5000004));
+      s.gameOver = true; s.players = 0; s.player = 1; game = observe(5000005);
+      assert(lastBallPlayed ? game && game->scores == std::vector<int64_t>({30, 40}) : !game);
+   }
    capture.Reset(); s.readable = false; assert(!observe(3000002));
 }
 static int64_t readerValues[] = {1,1,1,1,3,0};

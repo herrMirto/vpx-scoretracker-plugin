@@ -1,7 +1,9 @@
 // license:GPLv3+
 #include "PinMameCapture.h"
+#include <algorithm>
 #include <array>
 #include <charconv>
+#include <functional>
 #include <limits>
 
 namespace ScoreTracker {
@@ -128,6 +130,7 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
       startUnix = unixMs; startMono = monoMs; startCounter = s.gamesStarted;
       ballsPerGame = s.ballsPerGame;
    }
+   if (ballsPerGame == 0 && lastBall <= 1 && s.ball == 1) ballsPerGame = s.ballsPerGame; // May be set just after the start.
    if (s.gameOver) {
       // When the map provides configured balls, require observed play on the
       // final ball for the final participant. Between-ball pulses cannot finish
@@ -135,7 +138,11 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
       if ((ballsPerGame > 0 && lastBall != ballsPerGame) || lastPlayer != players || s.extraBalls > 0) return {};
       if (!finishing) { finishing = true; endUnix = unixMs; endMono = monoMs; }
       if (s.ignoreScores) return {};
-      if (s.players != players || int64_t(s.scores.size()) < players) { Reset(); return {}; }
+      // Some games (Data East, Sega and Stern Whitestar) clear the player count together with the game over
+      // flag and keep the scores. A machine reset clears it too, but its scores go back.
+      const bool cleared = s.players == 0 && s.scores.size() == lastScores.size()
+         && std::equal(s.scores.begin(), s.scores.end(), lastScores.begin(), std::greater_equal<>());
+      if ((s.players != players && !cleared) || int64_t(s.scores.size()) < players) { Reset(); return {}; }
       CompletedGameRecord record;
       record.id = NewGameId(); record.tablePath = table; record.outputPath = output; record.rom = rom;
       record.startedUnixMs = startUnix; record.endedUnixMs = endUnix; record.durationMs = endMono - startMono;
@@ -143,10 +150,13 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
       Reset(); ready = true;
       return record;
    }
+   // Big Bang Bar counts one ball more for a moment before it sets the game over flag.
+   if (active && ballsPerGame > 0 && s.ballsPerGame == ballsPerGame && s.ball == ballsPerGame + 1
+      && lastBall == ballsPerGame && lastPlayer == players && s.players == players) return {};
    if (!playing) { Reset(); return {}; }
    if (finishing || s.ball < lastBall || s.players < players
       || (s.players > players && s.ball != 1) || s.ballsPerGame != ballsPerGame) { Reset(); return {}; }
-   players = s.players; lastBall = s.ball; lastPlayer = s.player;
+   players = s.players; lastBall = s.ball; lastPlayer = s.player; lastScores = s.scores;
    return {};
 }
 }
