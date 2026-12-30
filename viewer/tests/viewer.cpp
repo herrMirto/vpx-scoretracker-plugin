@@ -159,7 +159,7 @@ struct Website {
                : Json{{"id", game["id"]}, {"status", "saved"}});
          }
          response.status = status;
-         response.set_content(Json{{"player", "x"}, {"results", results}}.dump(), "application/json");
+         response.set_content(Json{{"player", "x"}, {"username", "SilverFlipper42"}, {"results", results}}.dump(), "application/json");
       });
       const auto url = "http://127.0.0.1:" + std::to_string(http.bind_to_any_port("127.0.0.1"));
 #ifdef _WIN32
@@ -188,16 +188,14 @@ void Sync() {
 
    // Off until the person turns it on, and the key never changes.
    const auto player = LoadPlayer(data);
-   CHECK(!player.enabled && player.name.empty() && player.key.size() == 64);
+   CHECK(!player.enabled && player.initials.empty() && player.username.empty() && player.key.size() == 64);
    const auto before = Read(one);
    CHECK(SyncGames(data, all, stop, true).games.empty());
    CHECK(site.bodies.empty() && Read(one) == before);
    CHECK(LoadPlayer(data).key == player.key);
-   CHECK(Throws([&] { SavePlayer(data, true, std::string(25, 'x')); }, "24"));
-   std::string accents;
-   for (int i = 0; i < 24; ++i) accents += "\xC3\xA9";
-   CHECK(SavePlayer(data, true, accents).key == player.key);
-   SavePlayer(data, true, "Beto");
+   for (const char* wrong : {"ABCD", "an", "A B", "\xC3\x89"}) CHECK(Throws([&] { SavePlayer(data, true, wrong); }, "initials"));
+   CHECK(SavePlayer(data, true, "").key == player.key);
+   SavePlayer(data, true, "AN3");
    // The same id the website derives from this key.
    CHECK(PlayerId(std::string(64, 'a')) == "d369f272ef9e3d9a");
 
@@ -210,7 +208,9 @@ void Sync() {
 
    auto result = SyncGames(data, all, stop);
    CHECK(result.error.empty() && result.games.size() == 62);
-   CHECK(site.bodies.size() == 2 && site.bodies[0]["games"].size() == 50 && site.bodies[0]["player_name"] == "Beto");
+   CHECK(site.bodies.size() == 2 && site.bodies[0]["games"].size() == 50 && site.bodies[0]["initials"] == "AN3");
+   const auto known = LoadPlayer(data); // The website chose the username; the rest stays.
+   CHECK(known.username == "SilverFlipper42" && known.initials == "AN3" && known.enabled && known.key == player.key);
    CHECK(site.key == "Bearer " + player.key);
    CHECK(!site.bodies[0]["games"][0].contains("started_at"));
    CHECK(Read(two).find("9007199254740993") != std::string::npos);
@@ -229,7 +229,7 @@ void Sync() {
       return exact;
    }()));
 
-   // Nothing is sent twice; a new name still goes out.
+   // Nothing is sent twice; new initials still go out.
    site.bodies.clear();
    CHECK(SyncGames(data, all, stop).games.empty() && site.bodies.empty());
    SyncGames(data, all, stop, true);
@@ -246,11 +246,11 @@ void Sync() {
    // Turning it off in the Viewer stops a sync that is already running in VPX.
    Write(one, Json{{"games", first}}.dump());
    site.bodies.clear();
-   site.during = [&] { SavePlayer(data, false, "Beto"); };
+   site.during = [&] { SavePlayer(data, false, "AN3"); };
    CHECK(SyncGames(data, {one}, stop).games.size() == 50);
    CHECK(site.bodies.size() == 1);
    site.during = {};
-   SavePlayer(data, true, "Beto");
+   SavePlayer(data, true, "AN3");
    stop = true;
    site.bodies.clear();
    Write(one, Json{{"games", first}}.dump());

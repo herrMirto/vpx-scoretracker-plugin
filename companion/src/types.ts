@@ -40,4 +40,4 @@ export interface NvramDocument {
   highScores: MachineHighScore[];
 }
 
-export type OnlineState = { available: false } | { available: true; enabled: boolean; name: string; defaultName: string };
+export type OnlineState = { available: false } | { available: true; enabled: boolean; initials: string; username: string };

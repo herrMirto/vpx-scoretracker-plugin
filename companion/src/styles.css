@@ -354,15 +354,15 @@ body { min-width: 320px; }
 .online-copy span { color: #6a6a6a; }
 .online-sync form { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .online-sync label { color: #6a6a6a; }
-.online-sync input { width: 170px; min-height: 34px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; background: white; }
+.online-sync input { width: 64px; min-height: 34px; padding: 6px 10px; border: 1px solid #ccc; border-radius: 4px; background: white; }
 .online-sync .button { min-height: 34px; padding: 6px 12px; }
-.online-link { padding: 0; border: 0; border-bottom: 1px solid #aaa; background: none; color: inherit; cursor: pointer; }
+.online-link { align-self: flex-start; padding: 0; border: 0; border-bottom: 1px solid #aaa; background: none; color: inherit; cursor: pointer; }
 .switch { flex: none; width: 42px; height: 24px; padding: 3px; border: 0; border-radius: 12px; background: #b5b5b5; cursor: pointer; }
 .switch span { display: block; width: 18px; height: 18px; border-radius: 50%; background: white; transition: transform .15s; }
 .switch[aria-checked="true"] { background: #171717; }
 .switch[aria-checked="true"] span { transform: translateX(18px); }
 .switch:disabled { opacity: .5; cursor: default; }
-@media (max-width: 620px) { .online-sync form { margin-left: 0; width: 100%; } .online-sync input { flex: 1; } }
+@media (max-width: 620px) { .online-sync form { margin-left: 0; width: 100%; } }
 .ask { max-width: 420px; padding: 22px; border: 1px solid #ddd; border-radius: 6px; }
 .ask::backdrop { background: #0008; }
 .ask h2 { margin: 0 0 8px; font-size: 17px; }

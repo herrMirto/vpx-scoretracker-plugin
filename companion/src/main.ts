@@ -102,7 +102,7 @@ let selectedScoreIndex = -1;
 let online: OnlineState = { available: false };
 let syncing = false;
 let syncError = "";
-let nameDraft: string | null = null;
+let initialsDraft: string | null = null;
 const loggedWheelResults = new Set<string>();
 
 function number(value: number): string {
@@ -250,12 +250,11 @@ function onlineStatus(): string {
 
 function renderOnlineSync(): string {
   if (!online.available) return "";
-  const page = online.enabled && snapshot?.games.some(game => game.synced);
   return `<section class="online-sync" aria-label="Online Sync">
     <button id="online-toggle" class="switch" type="button" role="switch" aria-checked="${online.enabled}" aria-labelledby="online-title" ${busy || syncing ? "disabled" : ""}><span></span></button>
     <div class="online-copy"><strong id="online-title">Online Sync</strong><span id="online-status" role="status">${esc(onlineStatus())}</span></div>
-    ${page ? '<button id="online-page" class="online-link" type="button">My page <b aria-hidden="true">↗</b></button>' : ""}
-    <form id="online-form"><label for="online-name">Name</label><input id="online-name" maxlength="24" autocomplete="off" placeholder="${esc(online.defaultName)}" value="${esc(nameDraft ?? online.name)}"><button class="button secondary" type="submit" ${syncing ? "disabled" : ""}>Save</button></form>
+    ${online.enabled && online.username ? `<div class="online-copy"><strong>${esc(online.username)}</strong><button id="online-page" class="online-link" type="button">My page <b aria-hidden="true">↗</b></button></div>` : ""}
+    <form id="online-form"><label for="online-initials">Initials</label><input id="online-initials" maxlength="3" autocomplete="off" spellcheck="false" value="${esc(initialsDraft ?? online.initials)}"><button class="button secondary" type="submit" ${syncing ? "disabled" : ""}>Save</button></form>
   </section>`;
 }
 
@@ -705,8 +704,11 @@ function wireEvents(): void {
   wireArtwork();
   document.querySelector("#online-toggle")?.addEventListener("click", () => { void toggleOnlineSync(); });
   document.querySelector("#online-page")?.addEventListener("click", () => { void post("/api/online/open").catch(showError); });
-  document.querySelector<HTMLInputElement>("#online-name")?.addEventListener("input", event => { nameDraft = (event.target as HTMLInputElement).value; });
-  document.querySelector<HTMLFormElement>("#online-form")?.addEventListener("submit", event => { event.preventDefault(); void saveOnlineName(); });
+  document.querySelector<HTMLInputElement>("#online-initials")?.addEventListener("input", event => {
+    const input = event.target as HTMLInputElement;
+    input.value = initialsDraft = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  });
+  document.querySelector<HTMLFormElement>("#online-form")?.addEventListener("submit", event => { event.preventDefault(); void saveOnlineInitials(); });
   document.querySelectorAll<HTMLButtonElement>(".score-remove").forEach((button) => {
     button.addEventListener("click", (event) => { event.stopPropagation(); void removeGame(button); });
   });
@@ -826,15 +828,15 @@ async function toggleOnlineSync(): Promise<void> {
     : ask("Turn on Online Sync?", "Your scores will be public on vpinscoretracker.com.", "Turn on"));
   if (!agreed) return;
   try {
-    online = await post<OnlineState>("/api/online", { enabled: !online.enabled, name: online.name });
+    online = await post<OnlineState>("/api/online", { enabled: !online.enabled, initials: online.initials });
     await syncOnline();
   } catch (error) { showError(error); }
 }
-async function saveOnlineName(): Promise<void> {
+async function saveOnlineInitials(): Promise<void> {
   if (!online.available || syncing) return;
   try {
-    online = await post<OnlineState>("/api/online", { enabled: online.enabled, name: (nameDraft ?? online.name).trim() });
-    nameDraft = null;
+    online = await post<OnlineState>("/api/online", { enabled: online.enabled, initials: initialsDraft ?? online.initials });
+    initialsDraft = null;
     await syncOnline();
   } catch (error) { showError(error); }
 }
@@ -845,7 +847,8 @@ async function syncOnline(): Promise<void> {
   syncing = true; render();
   try {
     const sources = [...new Set(unsyncedGames().map(game => game.source))];
-    const result = await post<{ games: Record<string, string>; error: string }>("/api/online/sync", { sources });
+    const result = await post<{ games: Record<string, string>; error: string; username: string }>("/api/online/sync", { sources });
+    online.username = result.username;
     for (const game of snapshot?.games ?? []) {
       const answer = game.scoreId ? result.games[game.scoreId] : undefined;
       if (answer === "") game.synced = true;

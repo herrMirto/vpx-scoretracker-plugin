@@ -146,7 +146,7 @@ static void Website(int server) {
       const auto request = nlohmann::json::parse(text.substr(body));
       for (const auto& game : request["games"]) results.push_back({{"id", game["id"]}, {"status", "saved"}});
       std::this_thread::sleep_for(std::chrono::milliseconds(delay));
-      const auto answer = nlohmann::json{{"results", results}}.dump();
+      const auto answer = nlohmann::json{{"username", "SilverFlipper42"}, {"results", results}}.dump();
       const auto reply = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + std::to_string(answer.size()) + "\r\n\r\n" + answer;
       ++requests;
       send(client, reply.data(), reply.size(), 0);

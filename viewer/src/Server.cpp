@@ -139,10 +139,7 @@ struct Server::Impl {
    Json Online() {
       if (!desktop) return {{"available", false}};
       const auto player = LoadPlayer(options.data);
-      const auto id = PlayerId(player.key);
-      std::string code = id.substr(0, 4);
-      for (char& c : code) if (c >= 'a') c = char(c - 'a' + 'A');
-      return {{"available", true}, {"enabled", player.enabled}, {"name", player.name}, {"defaultName", "User " + code}};
+      return {{"available", true}, {"enabled", player.enabled}, {"initials", player.initials}, {"username", player.username}};
    }
    static Json Body(const httplib::Request& request, size_t limit = 65536) {
       if (request.body.size() > limit) throw std::runtime_error("Request too large");
@@ -258,7 +255,7 @@ struct Server::Impl {
       http.Get("/api/online", [this](const httplib::Request&, httplib::Response& response) { Send(response, Online()); });
       http.Post("/api/online", [this](const httplib::Request& request, httplib::Response& response) {
          const auto value = Body(request);
-         SavePlayer(options.data, value.at("enabled").get<bool>(), value.at("name").get<std::string>());
+         SavePlayer(options.data, value.at("enabled").get<bool>(), value.at("initials").get<std::string>());
          Send(response, Online());
       });
       http.Post("/api/online/sync", [this](const httplib::Request& request, httplib::Response& response) {
@@ -268,7 +265,8 @@ struct Server::Impl {
          std::lock_guard lock(syncMutex);
          const auto result = SyncGames(options.data, histories, closing, true);
          Log({{"event", "online.sync"}, {"games", result.games.size()}, {"error", result.error}});
-         Send(response, {{"games", result.games.empty() ? Json::object() : Json(result.games)}, {"error", result.error}});
+         Send(response, {{"games", result.games.empty() ? Json::object() : Json(result.games)}, {"error", result.error},
+            {"username", LoadPlayer(options.data).username}});
       });
       http.Post("/api/online/open", [this](const httplib::Request&, httplib::Response& response) {
          if (options.hooks.open) options.hooks.open(SiteUrl() + "/players/" + PlayerId(LoadPlayer(options.data).key));

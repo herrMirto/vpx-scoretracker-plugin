@@ -13,10 +13,11 @@ std::filesystem::path DataDirectory();
 std::string SiteUrl();
 
 // The secret key identifies this installation on the website; the public id is derived from it.
-struct OnlinePlayer { std::string key, name; bool enabled = false; };
+// The website chooses the username, so it is empty until the first games are sent.
+struct OnlinePlayer { std::string key, initials, username; bool enabled = false; };
 // Creates the player, with sync off, the first time.
 OnlinePlayer LoadPlayer(const std::filesystem::path& data);
-OnlinePlayer SavePlayer(const std::filesystem::path& data, bool enabled, const std::string& name);
+OnlinePlayer SavePlayer(const std::filesystem::path& data, bool enabled, const std::string& initials);
 std::string PlayerId(const std::string& key);
 
 struct SyncResult {
@@ -25,7 +26,7 @@ struct SyncResult {
 };
 // Sends the games of these scores.json files that were not sent yet and marks them there.
 // Does nothing while sync is off. stop ends it after the current request, so a game finished
-// right before closing VPX is still sent. sendName also updates the name when there is no game to send.
+// right before closing VPX is still sent. sendPlayer also updates the initials when there is no game to send.
 SyncResult SyncGames(const std::filesystem::path& data, const std::vector<std::filesystem::path>& histories,
-   const std::atomic<bool>& stop, bool sendName = false);
+   const std::atomic<bool>& stop, bool sendPlayer = false);
 }

@@ -21,7 +21,7 @@ Other tables play normally, but their games aren't saved.
 
 ## Install
 
-You need VPX 10.9. Open it once, close it, and run:
+You need VPX 10.9. Close it and run:
 
 **macOS (Apple silicon) and Linux (x86-64)**
 
@@ -41,7 +41,7 @@ kept.
 
 If VPX's settings aren't in the default folder, end the command with
 `| bash -s -- --vpx-prefs DIR` (on Windows, add `-VpxPrefs DIR`). You can also
-[install from the ZIPs](https://herrmirto.github.io/vpx-scoretracker-plugin/#install-zips).
+[install from the ZIPs](https://vpinscoretracker.com/download#zips).
 
 ## Use
 
@@ -63,7 +63,8 @@ It uses the tables folder set in VPX; to choose another, click **Folders**.
 
 Turn on **Online Sync** in the Viewer to publish your scores on
 [vpinscoretracker.com](https://vpinscoretracker.com). It is off by default, and there
-is no sign-up: choose a name if you like, or appear as something like `User 7F3A`.
+is no sign-up: the website gives you a unique username, like `SilverFlipper42`, and you can add
+your initials.
 
 - When you turn it on, the Viewer sends the games not synced yet, after telling you how
   many there are. From then on, the plugin sends each game when it ends.
@@ -71,7 +72,7 @@ is no sign-up: choose a name if you like, or appear as something like `User 7F3A
   again; to leave one out, remove it first.
 - Without internet nothing is lost: the games are sent the next time you open the table or
   the Viewer.
-- What is sent: your name, the table's file name, ROM, file hashes, and each game's scores,
+- What is sent: your initials, the table's file name, ROM, file hashes, and each game's scores,
   date and duration. Removing a game in the Viewer doesn't remove it from the website.
 
 While it is off, your scores stay on your computer. To show table pictures, the Viewer looks up each
