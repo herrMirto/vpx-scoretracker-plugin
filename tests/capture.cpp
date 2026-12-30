@@ -8,6 +8,7 @@
 #include "NotificationOverlay.h"
 #include "ScoresFileWriter.h"
 #include "ScriptRecorder.h"
+#include "DisplayPhoto.h"
 #include "PinMameCapture.h"
 #include <cassert>
 #include <cstdio>
@@ -88,6 +89,16 @@ static void Lifecycle() {
       s.gameOver = true; s.players = 0; s.player = 1; game = observe(5000005);
       assert(lastBallPlayed ? game && game->scores == std::vector<int64_t>({30, 40}) : !game);
    }
+   // Taxi has no valid player count for a moment while a game starts. A machine reset also gives invalid values.
+   for (const bool machineReset : {false, true}) {
+      capture.Reset(); s.scores = {70, 5}; s.players = s.player = 1; s.ball = 0; s.ballsPerGame = 3; s.gameOver = true; assert(!observe(6000000));
+      s.outOfRange = true; assert(!observe(6000001)); s.outOfRange = false;
+      s.gameOver = false; s.ball = 1; s.scores = {0, 0}; assert(!observe(6000002) && capture.Active());
+      s.ball = 3; s.scores = {500, 0}; assert(!observe(6000003));
+      s.outOfRange = true; assert(!observe(6000004)); s.outOfRange = false;
+      s.gameOver = true; s.scores = {machineReset ? 0 : 700, 0}; game = observe(6000005);
+      assert(machineReset ? !game && !capture.Active() : game && game->scores == std::vector<int64_t>{700});
+   }
    capture.Reset(); s.readable = false; assert(!observe(3000002));
 }
 static int64_t readerValues[] = {1,1,1,1,3,0};
@@ -105,6 +116,7 @@ static void NativeReads() {
    StateSrcId source{};source.id.endpointId=42;source.nStates=unsigned(defs.size());source.stateDefs=defs.data();
    auto state=ReadNativeGameState({source},42);assert(state.readable&&state.scores==std::vector<int64_t>{0});
    mutateDuringScore=true;state=ReadNativeGameState({source},42);assert(!state.readable&&state.changedDuringRead);mutateDuringScore=false;
+   readerValues[1]=256;state=ReadNativeGameState({source},42);assert(!state.readable&&state.outOfRange);readerValues[1]=1;
    assert(!ReadNativeGameState({source},41).readable); // Never mix two controllers.
    defs[5].dataFormat=CTLPI_STATE_FORMAT_FLOAT;assert(!ReadNativeGameState({source},42).readable);
    defs[5].dataFormat=CTLPI_STATE_FORMAT_INT64;readerValues[5]=-1;assert(!ReadNativeGameState({source},42).readable);readerValues[5]=0;
@@ -274,8 +286,62 @@ static void ConcurrentAppends(const char* self, const fs::path& dir) {
    assert(!fs::exists(dir / ".scoretracker-pending") || fs::is_empty(dir / ".scoretracker-pending"));
 }
 #endif
+// A made-up font of 5x7 dots, one column per byte.
+static DisplayScreen DotScreen(int64_t time, const std::string& text, uint8_t light = 255, int x = 4, int y = 3) {
+   static const std::map<char, std::vector<uint8_t>> font {
+      {'0', {62, 65, 65, 65, 62}}, {'1', {66, 127, 64}}, {'2', {98, 81, 73, 73, 70}}, {'3', {34, 65, 73, 73, 54}},
+      {'4', {24, 20, 18, 127, 16}}, {'5', {47, 73, 73, 73, 49}}, {'6', {62, 73, 73, 73, 50}}, {'7', {1, 113, 9, 5, 3}},
+      {'8', {54, 73, 73, 73, 54}}, {'9', {38, 73, 73, 73, 62}}, {',', {192}}, {' ', {0, 0, 0, 0, 0, 0}}, {'E', {127, 73, 73, 65}}};
+   DisplayScreen screen;
+   screen.time = time; screen.width = 128; screen.height = 32; screen.dots.resize(128 * 32);
+   for (const char c : text) {
+      for (const uint8_t column : font.at(c)) {
+         for (int row = 0; row < 8; ++row) if (column >> row & 1) screen.dots[size_t(y + row) * 128 + size_t(x)] = light;
+         ++x;
+      }
+      ++x;
+   }
+   return screen;
+}
+static DisplayScreen SegmentScreen(const std::vector<std::string>& players, SegElementType type) {
+   static const uint16_t seven[] {0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f}, fourteen[] {0x443f, 0x2200, 0x085b, 0x084f, 0x0866, 0x086d, 0x087d, 0x0007, 0x087f, 0x086f};
+   DisplayScreen screen;
+   for (const auto& text : players) {
+      auto& display = screen.segments.emplace_back();
+      for (const char c : text) {
+         const unsigned lit = c == ' ' ? 0 : type == CTLPI_SEG_LAYOUT_14DC ? fourteen[c - '0'] | 0x40 * (c >= '2' && c != '7') : seven[c - '0'];
+         display.types.push_back(type);
+         for (int i = 0; i < 16; ++i) display.light.push_back(lit >> i & 1 ? 255 : 0);
+      }
+   }
+   return screen;
+}
+static void Photos() {
+   assert(FindScore(DotScreen(0, "1,234,560"), 1234560).clear == 3 && FindScore(DotScreen(0, "7,890 EE"), 7890).clear);
+   for (const int64_t wrong : {1234580, 1234550, 123456, 234560, 12345600, 1234, 8234560}) assert(!FindScore(DotScreen(0, "1,234,560"), wrong).clear);
+   assert(!FindScore(DotScreen(0, "EE 50"), 50).clear && !FindScore(DotScreen(0, ""), 1234560).clear);
+   for (const auto type : {CTLPI_SEG_LAYOUT_7, CTLPI_SEG_LAYOUT_7C, CTLPI_SEG_LAYOUT_14DC}) {
+      assert(FindScore(SegmentScreen({"     00", "1234567", "8901230"}, type), 8901230).clear);
+      assert(!FindScore(SegmentScreen({"     00", "1234567", " 901230"}, type), 8901230).clear && !FindScore(SegmentScreen({"1234567"}, type), 234567).clear);
+   }
+   // The score is shown before the end, while sliding in and then still, and again later but smaller next to other text.
+   DisplayRecorder recorder;
+   for (int64_t time = 0; time < 20000; time += DisplayRecorder::Interval) {
+      assert(recorder.Due(time));
+      recorder.Add(time < 15000 ? DotScreen(time, "111") : time < 15300 ? DotScreen(time, "4,560", 255, 4 + int(time - 15000) / 50) : time < 17000 ? DotScreen(time, "4,560", 255, 30) : DotScreen(time, "22"));
+      assert(!recorder.Due(time + 1));
+   }
+   assert(recorder.Screens().front().time <= 20000 - DisplayRecorder::Before && recorder.Screens().size() == 9);
+   auto photo = ChoosePhoto(recorder.Screens(), 4560, 20000);
+   assert(photo.showsScore && photo.time == 15300);
+   const std::vector<uint8_t> start {0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
+   assert(photo.png.size() == 2208 && std::equal(start.begin(), start.end(), photo.png.begin()));
+   photo = ChoosePhoto(recorder.Screens(), 999990, 16000); // Not shown: the screen at the end.
+   assert(!photo.showsScore && photo.time == 15300);
+   assert(ChoosePhoto({}, 4560, 0).png.empty());
+}
 int main(int argc, char** argv) {
-   PlayfieldTitles();
+   PlayfieldTitles(); Photos();
    assert(argc >= 2); const fs::path root = argc == 4 ? fs::path(argv[1]) : fs::path(argv[1]) / NewGameId(); fs::create_directories(root);
    if (argc == 4 && std::string(argv[2]) == "append") {
       auto g = Game(root); g.id = argv[3]; return ScoresFileWriter::AppendCompletedGame(g) ? 0 : 1;

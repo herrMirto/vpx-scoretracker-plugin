@@ -97,7 +97,9 @@ NativeGameState ReadNativeGameState(const std::vector<StateSrcId>& sources, uint
    const auto& v = *before;
    if ((v[0] != 0 && v[0] != 1) || (v[6] != 0 && v[6] != 1)
       || v[1] < 0 || v[1] > int64_t(scores.size()) || v[2] < 0 || v[2] > 8
-      || v[3] < 0 || v[3] > 99 || v[4] < 0 || v[4] > 99 || v[5] < 0 || v[5] > 99) return NativeGameState{};
+      || v[3] < 0 || v[3] > 99 || v[4] < 0 || v[4] > 99 || v[5] < 0 || v[5] > 99) {
+      NativeGameState invalid; invalid.outOfRange = true; return invalid;
+   }
    result.readable = true; result.gameOver = v[0] != 0; result.ignoreScores = v[6] != 0;
    result.players = v[1]; result.player = v[2]; result.ball = v[3];
    result.ballsPerGame = v[4]; result.extraBalls = v[5];
@@ -110,6 +112,9 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
    // A detected transition during one read is discarded, not interpreted as
    // missing a whole game. The next event still has to satisfy every guard.
    if (s.changedDuringRead) return {};
+   // Williams System 11 games have no valid player count for a moment while a game starts. The next
+   // valid values decide what happened.
+   if (s.outOfRange) { doubtful = active; return {}; }
    if (!s.readable) { Reset(); return {}; }
    // Boot/self-test values (e.g. WPC 0x55/0xAA) never arm a game. An idle
    // observation is required; attaching while already playing cannot qualify.
@@ -140,9 +145,9 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
       if (s.ignoreScores) return {};
       // Some games (Data East, Sega and Stern Whitestar) clear the player count together with the game over
       // flag and keep the scores. A machine reset clears it too, but its scores go back.
-      const bool cleared = s.players == 0 && s.scores.size() == lastScores.size()
+      const bool kept = s.scores.size() == lastScores.size()
          && std::equal(s.scores.begin(), s.scores.end(), lastScores.begin(), std::greater_equal<>());
-      if ((s.players != players && !cleared) || int64_t(s.scores.size()) < players) { Reset(); return {}; }
+      if ((s.players != players && !(s.players == 0 && kept)) || (doubtful && !kept) || int64_t(s.scores.size()) < players) { Reset(); return {}; }
       CompletedGameRecord record;
       record.id = NewGameId(); record.tablePath = table; record.outputPath = output; record.rom = rom;
       record.startedUnixMs = startUnix; record.endedUnixMs = endUnix; record.durationMs = endMono - startMono;
@@ -156,7 +161,7 @@ std::optional<CompletedGameRecord> PinMameCapture::Observe(const NativeGameState
    if (!playing) { Reset(); return {}; }
    if (finishing || s.ball < lastBall || s.players < players
       || (s.players > players && s.ball != 1) || s.ballsPerGame != ballsPerGame) { Reset(); return {}; }
-   players = s.players; lastBall = s.ball; lastPlayer = s.player; lastScores = s.scores;
+   doubtful = false; players = s.players; lastBall = s.ball; lastPlayer = s.player; lastScores = s.scores;
    return {};
 }
 }

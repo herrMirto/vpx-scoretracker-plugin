@@ -40,6 +40,7 @@ add_library(ScoreTrackerPlugin MODULE
    src/ScoreTrackerPlugin.cpp src/common.h
    src/GameRecord.h src/HistoryFile.h
    src/ScriptRecorder.cpp src/ScriptRecorder.h
+   src/DisplayPhoto.cpp src/DisplayPhoto.h
    src/ScoresFileWriter.cpp src/ScoresFileWriter.h
    src/PinMameCapture.cpp src/PinMameCapture.h
    src/NotificationOverlay.cpp src/NotificationOverlay.h
@@ -79,7 +80,7 @@ add_custom_command(TARGET ScoreTrackerPlugin POST_BUILD
 include(CTest)
 option(SCORETRACKER_BUILD_VIEWER "Build the Viewer (needs viewer/stage-dependencies.sh and companion/dist)" OFF)
 if(BUILD_TESTING)
-   add_executable(capture-tests tests/capture.cpp src/GameRecord.cpp src/ScoresFileWriter.cpp src/HistoryFile.cpp src/ScriptRecorder.cpp src/PinMameCapture.cpp src/FileHashes.cpp)
+   add_executable(capture-tests tests/capture.cpp src/GameRecord.cpp src/ScoresFileWriter.cpp src/HistoryFile.cpp src/ScriptRecorder.cpp src/PinMameCapture.cpp src/FileHashes.cpp src/DisplayPhoto.cpp)
    target_include_directories(capture-tests PRIVATE src third-party/include)
    target_link_libraries(capture-tests PRIVATE Threads::Threads)
    add_test(NAME capture-and-storage COMMAND capture-tests "${CMAKE_CURRENT_BINARY_DIR}/test-history")
