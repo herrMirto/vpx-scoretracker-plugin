@@ -1,5 +1,6 @@
 // license:GPLv3+
 #include "common.h"
+#include "Competition.h"
 #include "DisplayPhoto.h"
 #include "FileHashes.h"
 #include "NotificationOverlay.h"
@@ -44,6 +45,8 @@ static std::string cachedTablePath;
 using HashJob = std::shared_future<std::string>;
 static HashJob vpxHash;
 static std::map<std::string, HashJob> romHashes;
+// Asked when the table opens and at each new game, so that a game never waits for it.
+static std::shared_future<std::vector<Competition>> competitions;
 static std::filesystem::path activeIni, defaultRomFolder;
 static NotificationOverlay scoreSavedOverlay;
 static std::deque<std::string> pendingNotices;
@@ -54,10 +57,10 @@ static std::map<uint32_t, Machine> machines;
 static std::map<std::string, CompletedGameRecord> pendingRecords;
 static std::set<std::filesystem::path> outputDirectories;
 // Tables on a network drive take seconds to save, so finished games are written off the main thread.
-struct SaveResult { CompletedGameRecord record; StorageReport report; bool committed = false; };
+struct SaveResult { CompletedGameRecord record; StorageReport report; bool committed = false; std::string competitionError; };
 static std::future<SaveResult> runningSave;
 static std::future<SyncResult> runningSync;
-// The photo of the last finished game, taken some seconds after its end.
+// The photo of the last finished competition game, taken some seconds after its end.
 struct PhotoJob { std::string id; int64_t score = 0, end = 0; };
 static DisplayRecorder displayRecorder;
 static std::optional<PhotoJob> pendingPhoto;
@@ -118,6 +121,18 @@ static void PrepareTableHashes(const std::filesystem::path& table) {
    vpxHash = StartHash([table] { return Sha256File(table); });
    for (const auto& [endpoint, machine] : machines) PrepareRomHash(machine.game.substr(9));
 }
+static bool Ready(const auto& future) { return future.valid() && future.wait_for(std::chrono::seconds(0)) == std::future_status::ready; }
+static void CheckCompetitions() {
+   if (competitions.valid() && !Ready(competitions)) return;
+   try {
+      competitions = std::async(std::launch::async, [] {
+         try { return ActiveCompetitions(DataDirectory()); }
+         catch (const std::exception&) { return std::vector<Competition>{}; } // Asked again at the next game.
+      }).share();
+   } catch (const std::system_error& error) {
+      LOGW("Competition mode: %s", error.what());
+   }
+}
 static std::string OutputPath() {
    return PluginStrings::PathToUTF8(PluginStrings::PathFromUTF8OrNative(outputFolder_Val));
 }
@@ -163,7 +178,8 @@ static void ContinueSync() {
    syncQueue.clear();
 }
 static bool ReportSave(const SaveResult& result) {
-   const auto& [record, report, committed] = result;
+   const auto& [record, report, committed, competitionError] = result;
+   if (!competitionError.empty()) LOGW("Competition mode: %s", competitionError.c_str());
    const auto directory = OutputDirectory(record);
    LogReport(report, directory);
    savedGames += report.savedGames;
@@ -184,7 +200,7 @@ static bool ReportSave(const SaveResult& result) {
    return true;
 }
 static SaveResult Write(CompletedGameRecord record) {
-   SaveResult result {std::move(record), {}, false};
+   SaveResult result {std::move(record), {}, false, {}};
    result.committed = ScoresFileWriter::AppendCompletedGame(result.record, &result.report);
    return result;
 }
@@ -200,6 +216,22 @@ static void FinishSave(bool wait) {
    if (!runningSave.valid() || (!wait && runningSave.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) return;
    ReportSave(runningSave.get());
 }
+static void EnterCompetition(const CompletedGameRecord& record, const std::shared_future<std::vector<Competition>>& active,
+   const std::filesystem::path& ini, const std::filesystem::path& fallback) {
+   if (!active.valid()) return;
+   const auto& found = active.get();
+   const auto competition = std::find_if(found.begin(), found.end(), [&](const Competition& entry) {
+      return entry.rom.empty() ? !entry.vpxHash.empty() && entry.vpxHash == record.vpxHash : entry.rom == record.rom;
+   });
+   if (competition == found.end()) return;
+   const auto table = Utf8Path(record.tablePath);
+   std::vector<std::string> codes;
+   for (const auto& zip : competition->romZips) {
+      const auto inside = ZipCodes(FindRomArchive(table, zip, ini, fallback));
+      codes.insert(codes.end(), inside.begin(), inside.end());
+   }
+   SaveCompetitionEntry(DataDirectory(), record.id, codes);
+}
 // The hashes may still be running too, so they are awaited where the game is written.
 static auto SaveWork(CompletedGameRecord record) {
    HashJob romHash;
@@ -207,10 +239,15 @@ static auto SaveWork(CompletedGameRecord record) {
       PrepareRomHash(record.rom);
       if (const auto job = romHashes.find(record.rom); job != romHashes.end()) romHash = job->second;
    }
-   return [record = std::move(record), tableHash = vpxHash, romHash]() mutable {
+   return [record = std::move(record), tableHash = vpxHash, romHash, active = competitions, ini = activeIni, fallback = defaultRomFolder]() mutable {
       record.vpxHash = HashValue(tableHash);
       record.romHash = HashValue(romHash);
-      return Write(std::move(record));
+      std::string competitionError;
+      try { EnterCompetition(record, active, ini, fallback); }
+      catch (const std::exception& error) { competitionError = error.what(); } // The score is saved anyway.
+      auto result = Write(std::move(record));
+      result.competitionError = std::move(competitionError);
+      return result;
    };
 }
 // Scripts get the result of CompleteGame at once.
@@ -233,38 +270,42 @@ static void ReportPhoto(bool wait) {
    if (!runningPhoto.valid() || (!wait && runningPhoto.wait_for(std::chrono::seconds(0)) != std::future_status::ready)) return;
    try {
       LOGI("%s", runningPhoto.get().c_str());
+      if (!outputDirectories.empty()) QueueSync(*outputDirectories.begin()); // Sends the photo too.
    } catch (const std::exception& error) {
-      LOGW("Photo not saved: %s", error.what()); // The score doesn't depend on it.
+      LOGW("DMD picture not saved: %s", error.what()); // The score doesn't depend on it.
    }
 }
 static void FinishPhoto() {
    if (!pendingPhoto) return;
    ReportPhoto(true);
    try {
-      runningPhoto = std::async(std::launch::async, [job = *pendingPhoto, screens = displayRecorder.Screens(), folder = DataDirectory() / "photos"] {
+      runningPhoto = std::async(std::launch::async, [job = *pendingPhoto, screens = displayRecorder.Screens()] {
          const auto photo = ChoosePhoto(screens, job.score, job.end);
-         if (photo.png.empty()) return "No photo: this table has no display that can be read. id=" + job.id;
-         std::filesystem::create_directories(folder);
-         const auto file = folder / (job.id + ".png"), part = folder / (job.id + ".part");
+         if (photo.png.empty()) return "No DMD picture: this table has no display that can be read. id=" + job.id;
+         const auto file = CompetitionFile(DataDirectory(), job.id, ".png"), part = CompetitionFile(DataDirectory(), job.id, ".part");
+         std::filesystem::create_directories(file.parent_path());
          {
             std::ofstream out(part, std::ios::binary | std::ios::trunc);
             out.write(reinterpret_cast<const char*>(photo.png.data()), std::streamsize(photo.png.size()));
             if (!out.flush()) throw std::runtime_error("cannot write " + PathUtf8(part));
          }
          std::filesystem::rename(part, file);
-         return "Photo saved: id=" + job.id + ", shows the score=" + (photo.showsScore ? "yes" : "no")
+         return "DMD picture saved: id=" + job.id + ", shows the score=" + (photo.showsScore ? "yes" : "no")
             + ", ms from the end=" + std::to_string(photo.time - job.end);
       });
    } catch (const std::system_error& error) {
-      LOGW("Photo not saved: %s", error.what());
+      LOGW("DMD picture not saved: %s", error.what());
    }
    pendingPhoto.reset(); displayRecorder.Reset();
 }
-static void RecordDisplay(uint32_t endpoint, bool started, bool playing, const CompletedGameRecord* record) {
+static bool InCompetition(const std::string& rom) {
+   return Ready(competitions) && std::any_of(competitions.get().begin(), competitions.get().end(), [&](const Competition& entry) { return entry.rom == rom; });
+}
+static void RecordDisplay(uint32_t endpoint, const std::string& rom, bool started, bool playing, const CompletedGameRecord* record) {
    if (!displays || !segmentDisplays) return;
    const auto now = MonotonicMilliseconds();
    if (started || (pendingPhoto && now > pendingPhoto->end + DisplayRecorder::After)) FinishPhoto();
-   if (!playing && !record && !pendingPhoto) { displayRecorder.Reset(); return; }
+   if (!pendingPhoto && ((!playing && !record) || !InCompetition(rom))) { displayRecorder.Reset(); return; }
    if (record || displayRecorder.Due(now))
       displays->With([&](const std::vector<DisplaySrcId>& dots) {
          segmentDisplays->With([&](const std::vector<SegSrcId>& segments) { displayRecorder.Add(ReadScreen(dots, segments, endpoint, now)); });
@@ -325,15 +366,17 @@ static void OnFrame(unsigned, void*, void*) {
             const bool wasActive = machine.capture.Active();
             const auto record = machine.capture.Observe(sample, UnixMilliseconds(), MonotonicMilliseconds(),
                machine.game.substr(9), TablePath(), OutputPath());
-            if (!wasActive && machine.capture.Active())
+            if (!wasActive && machine.capture.Active()) {
                LOGI("Native game started: game=%s, players=%lld, ball=%lld", machine.game.c_str(),
                   static_cast<long long>(sample.players), static_cast<long long>(sample.ball));
+               CheckCompetitions();
+            }
             if (record) {
                LOGI("Native game ended: game=%s, players=%u, explicit game_over observed", machine.game.c_str(), unsigned(record->scores.size()));
                SaveInBackground(*record);
             } else if (wasActive && !machine.capture.Active())
                LOGW("Native game discarded after an invalid state or restart: game=%s", machine.game.c_str());
-            RecordDisplay(endpoint, !wasActive && machine.capture.Active(), machine.capture.Active(), record ? &*record : nullptr);
+            RecordDisplay(endpoint, machine.game.substr(9), !wasActive && machine.capture.Active(), machine.capture.Active(), record ? &*record : nullptr);
          }
       }
    } catch (const std::exception& e) {
@@ -348,6 +391,8 @@ static void OnTableStart(unsigned, void*, void*) {
    for (auto& [endpoint, machine] : machines) machine.capture.Reset();
    const auto output = OutputPath(), table = TablePath();
    PrepareTableHashes(Utf8Path(table));
+   competitions = {};
+   CheckCompetitions();
    const auto directory = output.empty() ? Utf8Path(table).parent_path() : Utf8Path(output);
    StorageReport report;
    const bool usable = ScoresFileWriter::CheckHistory(directory, &report);
@@ -364,6 +409,7 @@ static void OnTableEnd(unsigned, void*, void*) {
    FinishPhoto();
    displayRecorder.Reset();
    Retry(0, nullptr, nullptr);
+   ReportPhoto(true);
    ContinueSync();
    romHashes.clear(); vpxHash = {};
    LOGI("Table score summary: received=%u, saved=%u, memory_pending=%u",
@@ -411,13 +457,10 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginLoad(uint32_t sessionId, const MsgP
          for (auto& [endpoint, machine] : machines) machine.capture.Reset();
       }, nullptr);
    stateSources->Subscribe();
-   // Photos are only for competitions, which don't exist yet; until then, this turns them on for tests.
-   if (std::getenv("SCORETRACKER_PHOTOS")) {
-      displays = std::make_unique<Displays>(msgApi, endpointId, CTLPI_DISPLAY_GET_SRC_MSG, CTLPI_DISPLAY_ON_SRC_CHG_MSG, nullptr, nullptr, nullptr);
-      displays->Subscribe();
-      segmentDisplays = std::make_unique<SegmentDisplays>(msgApi, endpointId, CTLPI_SEG_GET_SRC_MSG, CTLPI_SEG_ON_SRC_CHG_MSG, nullptr, nullptr, nullptr);
-      segmentDisplays->Subscribe();
-   }
+   displays = std::make_unique<Displays>(msgApi, endpointId, CTLPI_DISPLAY_GET_SRC_MSG, CTLPI_DISPLAY_ON_SRC_CHG_MSG, nullptr, nullptr, nullptr);
+   displays->Subscribe();
+   segmentDisplays = std::make_unique<SegmentDisplays>(msgApi, endpointId, CTLPI_SEG_GET_SRC_MSG, CTLPI_SEG_ON_SRC_CHG_MSG, nullptr, nullptr, nullptr);
+   segmentDisplays->Subscribe();
    Retry(0, nullptr, nullptr);
 }
 MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginUnload() {
@@ -429,7 +472,9 @@ MSGPI_EXPORT void MSGPIAPI ScoreTrackerPluginUnload() {
    romHashes.clear(); vpxHash = {};
    if (runningSync.valid()) runningSync.wait();
    runningSync = {};
+   if (!syncQueue.empty()) SyncGames(DataDirectory(), {syncQueue.begin(), syncQueue.end()}, stopSync); // Finished while the last request was running.
    syncQueue.clear();
+   competitions = {};
    if (!pendingRecords.empty()) LOGE("Unloading with %u completed results not confirmed saved; inspect the pending journal and preceding errors", unsigned(pendingRecords.size()));
    ScriptRecorder::Enabled = false; ++ScriptRecorder::Generation;
    if (scriptApi) UnregisterRecorder(scriptApi);

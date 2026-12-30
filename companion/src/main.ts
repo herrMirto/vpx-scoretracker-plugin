@@ -2,7 +2,7 @@ import { backend, request, post, cancelScan, scanScores, type Configuration } fr
 import packageMetadata from "../package.json";
 import { normalizeTableIdentity, selectVPinPlayItem, type LookupAttempt, type VPinPlayItem } from "./media-match.ts";
 import "./styles.css";
-import type { GameRecord, NvramDocument, OnlineState, ScanSnapshot, UpdateState } from "./types";
+import type { CompetitionAnswer, GameRecord, NvramDocument, OnlineState, ScanSnapshot, UpdateState } from "./types";
 
 let desktopMode = false;
 let readOnly = true;
@@ -230,6 +230,7 @@ function renderNotices(): string {
       : updateError || `${update.failed ? "The update didn't finish, so nothing changed. " : ""}Version ${update.version} is available.`;
     notices.push(`<div class="notice update" role="status"><span>${esc(text)}</span><button id="update" class="button primary" type="button" ${updating || busy || syncing ? "disabled" : ""}>Update</button></div>`);
   }
+  notices.push(renderCompetitionNotice());
   if (busy) notices.push(`<div id="scan-status" class="notice scan-status" role="status">${scanStatusText()}</div>`);
   if (fatalError) notices.push(`<div class="notice error" role="alert">${esc(fatalError)}</div>`);
   if (snapshot?.warnings.length) {
@@ -261,12 +262,28 @@ function renderOnlineSync(): string {
   return `<section class="online-sync" aria-label="Online Sync">
     <button id="online-toggle" class="switch" type="button" role="switch" aria-checked="${online.enabled}" aria-labelledby="online-title" ${busy || syncing ? "disabled" : ""}><span></span></button>
     <div class="online-copy"><strong id="online-title">Online Sync</strong><span id="online-status" role="status">${esc(onlineStatus())}</span></div>
+    <button id="competition-toggle" class="switch" type="button" role="switch" aria-checked="${online.enabled && online.competition}" aria-labelledby="competition-title" ${busy || syncing || !online.enabled ? "disabled" : ""}><span></span></button>
+    <div class="online-copy"><strong id="competition-title">Competition mode</strong><span>${online.enabled ? online.competition ? "On" : "Off" : "Needs Online Sync"}</span></div>
     ${online.enabled && online.username ? `<div class="online-copy"><strong>${esc(online.username)}</strong><button id="online-page" class="online-link" type="button">My page <b aria-hidden="true">↗</b></button></div>` : ""}
     <form id="online-form"><label for="online-initials">Initials</label><input id="online-initials" maxlength="3" autocomplete="off" spellcheck="false" value="${esc(initialsDraft ?? online.initials)}"><button class="button secondary" type="submit" ${syncing ? "disabled" : ""}>Save</button></form>
   </section>`;
 }
 
+function competitionAnswer(game: GameRecord): CompetitionAnswer | undefined {
+  return online.available && game.scoreId ? online.games[game.scoreId] : undefined;
+}
+/** Tells when the last game sent to a competition didn't count, until one counts. */
+function renderCompetitionNotice(): string {
+  if (!online.available || !online.enabled || !online.competition) return "";
+  const last = (snapshot?.games ?? []).filter(competitionAnswer).reduce<GameRecord | null>((latest, game) => latest && latest.date >= game.date ? latest : game, null);
+  const answer = last && competitionAnswer(last);
+  if (!last || !answer || answer.counted) return "";
+  return `<div class="notice competition" role="status"><span>Your last game on ${esc(last.table)} didn't count for the competition. ${esc(answer.reason ?? "")}</span><button id="competition-page" class="button secondary" type="button" data-competition="${answer.id}">Open competition</button></div>`;
+}
+
 function renderSyncCell(game: GameRecord): string {
+  const answer = competitionAnswer(game);
+  if (game.synced && answer) return `Synced<small${answer.counted ? "" : ` title="${esc(answer.reason ?? "")}"`}>${answer.counted ? "Competition" : "Not in the competition"}</small>`;
   if (game.synced) return "Synced";
   return game.syncError ? `<span title="${esc(game.syncError)}">Not accepted</span>` : "Not synced";
 }
@@ -710,6 +727,10 @@ function wireEvents(): void {
   wireScorePointTooltips();
   wireArtwork();
   document.querySelector("#online-toggle")?.addEventListener("click", () => { void toggleOnlineSync(); });
+  document.querySelector("#competition-toggle")?.addEventListener("click", () => { void toggleCompetitionMode(); });
+  document.querySelector<HTMLElement>("#competition-page")?.addEventListener("click", event => {
+    void post(`/api/online/open?competition=${(event.currentTarget as HTMLElement).dataset.competition}`).catch(showError);
+  });
   document.querySelector("#update")?.addEventListener("click", () => { void installUpdate(); });
   document.querySelector("#online-page")?.addEventListener("click", () => { void post("/api/online/open").catch(showError); });
   document.querySelector<HTMLInputElement>("#online-initials")?.addEventListener("input", event => {
@@ -849,14 +870,21 @@ async function toggleOnlineSync(): Promise<void> {
     : ask("Turn on Online Sync?", "Your scores will be public on vpinscoretracker.com.", "Turn on"));
   if (!agreed) return;
   try {
-    online = await post<OnlineState>("/api/online", { enabled: !online.enabled, initials: online.initials });
+    online = await post<OnlineState>("/api/online", { enabled: !online.enabled, initials: online.initials, competition: online.competition });
     await syncOnline();
+  } catch (error) { showError(error); }
+}
+async function toggleCompetitionMode(): Promise<void> {
+  if (!online.available || !online.enabled || busy || syncing) return;
+  try {
+    online = await post<OnlineState>("/api/online", { enabled: online.enabled, initials: online.initials, competition: !online.competition });
+    render();
   } catch (error) { showError(error); }
 }
 async function saveOnlineInitials(): Promise<void> {
   if (!online.available || syncing) return;
   try {
-    online = await post<OnlineState>("/api/online", { enabled: online.enabled, initials: initialsDraft ?? online.initials });
+    online = await post<OnlineState>("/api/online", { enabled: online.enabled, initials: initialsDraft ?? online.initials, competition: online.competition });
     initialsDraft = null;
     await syncOnline();
   } catch (error) { showError(error); }
@@ -868,8 +896,8 @@ async function syncOnline(): Promise<void> {
   syncing = true; render();
   try {
     const sources = [...new Set(unsyncedGames().map(game => game.source))];
-    const result = await post<{ games: Record<string, string>; error: string; username: string }>("/api/online/sync", { sources });
-    online.username = result.username;
+    const result = await post<{ games: Record<string, string>; error: string; online: OnlineState }>("/api/online/sync", { sources });
+    online = result.online;
     for (const game of snapshot?.games ?? []) {
       const answer = game.scoreId ? result.games[game.scoreId] : undefined;
       if (answer === "") game.synced = true;
@@ -949,6 +977,8 @@ async function scanConfiguredRoot(): Promise<void> {
     });
     if (serial !== scanSerial) return;
     snapshot = scanned;
+    // The plugin can have sent games since the last time.
+    if (online.available) online = await request<OnlineState>("/api/online").catch(() => online);
     diagnostic("info", "scores.scan_completed", {
       tablesRoot,
       games: snapshot.games.length,

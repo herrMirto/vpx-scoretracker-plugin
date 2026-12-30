@@ -6,13 +6,13 @@
 namespace ScoreTracker {
 namespace {
 // Without a key it is a GET.
-HttpResponse Send(const std::string& url, const std::string& key, const std::string& json) {
+HttpResponse Send(const std::string& url, const std::string& key, const std::string& body, const std::string& type) {
    @autoreleasepool {
       NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@(url.c_str())]];
       if (!key.empty()) {
          request.HTTPMethod = @"POST";
-         request.HTTPBody = [NSData dataWithBytes:json.data() length:json.size()];
-         [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+         request.HTTPBody = [NSData dataWithBytes:body.data() length:body.size()];
+         [request setValue:@(type.c_str()) forHTTPHeaderField:@"Content-Type"];
          [request setValue:@(("Bearer " + key).c_str()) forHTTPHeaderField:@"Authorization"];
       }
       NSURLSessionConfiguration* configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
@@ -35,6 +35,6 @@ HttpResponse Send(const std::string& url, const std::string& key, const std::str
    }
 }
 }
-HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}); }
-HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& json) { return Send(url, key, json); }
+HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}, {}); }
+HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& body, const std::string& type) { return Send(url, key, body, type); }
 }

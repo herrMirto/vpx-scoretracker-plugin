@@ -36,7 +36,7 @@ size_t Receive(char* data, size_t size, size_t count, void* body) {
    return size * count;
 }
 // Without a key it is a GET.
-HttpResponse Send(const std::string& url, const std::string& key, const std::string& json) {
+HttpResponse Send(const std::string& url, const std::string& key, const std::string& body, const std::string& type) {
    static const Curl curl;
    void* request = curl.init();
    if (!request) throw std::runtime_error("No connection");
@@ -46,10 +46,10 @@ HttpResponse Send(const std::string& url, const std::string& key, const std::str
    void* headers = nullptr;
    if (key.empty()) curl.setopt(request, FOLLOW_REDIRECTS, 1L);
    else {
-      headers = curl.append(nullptr, "Content-Type: application/json");
+      headers = curl.append(nullptr, ("Content-Type: " + type).c_str());
       headers = curl.append(headers, ("Authorization: Bearer " + key).c_str());
-      curl.setopt(request, POST_FIELDS, json.c_str());
-      curl.setopt(request, POST_FIELD_SIZE, long(json.size()));
+      curl.setopt(request, POST_FIELDS, body.c_str());
+      curl.setopt(request, POST_FIELD_SIZE, long(body.size()));
       curl.setopt(request, HTTP_HEADER, headers);
    }
    curl.setopt(request, WRITE_FUNCTION, &Receive);
@@ -66,6 +66,6 @@ HttpResponse Send(const std::string& url, const std::string& key, const std::str
    return response;
 }
 }
-HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}); }
-HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& json) { return Send(url, key, json); }
+HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}, {}); }
+HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& body, const std::string& type) { return Send(url, key, body, type); }
 }

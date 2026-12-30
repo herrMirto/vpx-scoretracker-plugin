@@ -14,7 +14,7 @@ struct CloseRequest { void operator()(void* handle) const { WinHttpCloseHandle(h
 using Handle = std::unique_ptr<void, CloseRequest>;
 void Check(bool good) { if (!good) throw std::runtime_error("No connection"); }
 // Without a key it is a GET.
-HttpResponse Send(const std::string& url, const std::string& key, const std::string& json) {
+HttpResponse Send(const std::string& url, const std::string& key, const std::string& body, const std::string& type) {
    const std::wstring address(url.begin(), url.end()); // Always ASCII.
    URL_COMPONENTS parts{};
    parts.dwStructSize = sizeof(parts);
@@ -29,8 +29,9 @@ HttpResponse Send(const std::string& url, const std::string& key, const std::str
    Handle request(WinHttpOpenRequest(connection.get(), key.empty() ? L"GET" : L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER,
       WINHTTP_DEFAULT_ACCEPT_TYPES, parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0));
    Check(bool(request));
-   const std::wstring headers = key.empty() ? L"" : L"Content-Type: application/json\r\nAuthorization: Bearer " + std::wstring(key.begin(), key.end());
-   Check(WinHttpSendRequest(request.get(), headers.c_str(), DWORD(-1), const_cast<char*>(json.data()), DWORD(json.size()), DWORD(json.size()), 0));
+   const std::wstring headers = key.empty() ? L"" : L"Content-Type: " + std::wstring(type.begin(), type.end())
+      + L"\r\nAuthorization: Bearer " + std::wstring(key.begin(), key.end());
+   Check(WinHttpSendRequest(request.get(), headers.c_str(), DWORD(-1), const_cast<char*>(body.data()), DWORD(body.size()), DWORD(body.size()), 0));
    Check(WinHttpReceiveResponse(request.get(), nullptr));
    DWORD status = 0, size = sizeof(status);
    Check(WinHttpQueryHeaders(request.get(), WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
@@ -44,6 +45,6 @@ HttpResponse Send(const std::string& url, const std::string& key, const std::str
    }
 }
 }
-HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}); }
-HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& json) { return Send(url, key, json); }
+HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}, {}); }
+HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& body, const std::string& type) { return Send(url, key, body, type); }
 }

@@ -25,6 +25,6 @@ Scores Output Folder    one folder for all scores.json files
 
 ONLINE SYNC
 Turn it on in the Viewer to publish your scores on vpinscoretracker.com.
-It is off by default.
+It is off by default. To take part in competitions, turn on Competition mode too.
 
-More: https://github.com/herrMirto/vpx-scoretracker-plugin
+More: https://vpinscoretracker.com

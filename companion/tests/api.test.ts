@@ -113,13 +113,14 @@ test('desktop API preserves settings, streams histories, guards sessions and del
   step('online sync');
   const online = async (path: string, body: unknown) => (await request(path, 'POST', body)).json();
   const off = await (await request('/api/online')).json();
-  assert.deepEqual(off, {available: true, enabled: false, initials: '', username: ''});
-  assert.deepEqual(await online('/api/online/sync', {sources: ['scores.json']}), {games: {}, error: '', username: ''});
+  assert.deepEqual(off, {available: true, enabled: false, initials: '', username: '', competition: false, games: {}});
+  assert.deepEqual(await online('/api/online/sync', {sources: ['scores.json']}), {games: {}, error: '', online: off});
   assert.equal(uploads.length, 0);
-  assert.equal(await status(request('/api/online', 'POST', {enabled: true, initials: 'ABCD'})), 400);
+  assert.equal(await status(request('/api/online', 'POST', {enabled: true, initials: 'ABCD', competition: false})), 400);
   assert.equal(await status(request('/api/online/sync', 'POST', {sources: ['../settings.json']})), 400);
-  assert.equal((await online('/api/online', {enabled: true, initials: 'AN3'})).enabled, true);
-  assert.deepEqual(await online('/api/online/sync', {sources: ['scores.json']}), {games: {[snapshot.games[0].scoreId]: ''}, error: '', username: 'SilverFlipper42'});
+  assert.equal((await online('/api/online', {enabled: true, initials: 'AN3', competition: true})).competition, true);
+  assert.deepEqual(await online('/api/online/sync', {sources: ['scores.json']}), {games: {[snapshot.games[0].scoreId]: ''}, error: '',
+    online: {available: true, enabled: true, initials: 'AN3', username: 'SilverFlipper42', competition: true, games: {}}});
   assert.equal((await (await request('/api/online')).json()).username, 'SilverFlipper42');
   assert.equal(uploads.length, 1); assert.equal(uploads[0].body.initials, 'AN3');
   assert.match(uploads[0].key ?? '', /^Bearer [0-9a-f]{64}$/);

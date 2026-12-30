@@ -124,6 +124,8 @@ static void Complete(int64_t score, unsigned players=1) {
 // A stand-in for the website: answers "saved" to every game, after a delay when asked.
 static std::atomic<unsigned> requests {0};
 static std::atomic<int> delay {0};
+static std::atomic<unsigned> competitionChecks {0};
+static std::string lastEntry; // Read only after its game is marked as sent.
 static void Website(int server) {
    while (true) {
       const int client = accept(server, nullptr, nullptr);
@@ -139,18 +141,32 @@ static void Website(int server) {
             body += 4;
             auto header = text.substr(0, body);
             std::transform(header.begin(), header.end(), header.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-            size = std::stoul(header.substr(header.find("content-length:") + 15));
+            const auto length = header.find("content-length:");
+            size = length == std::string::npos ? 0 : std::stoul(header.substr(length + 15));
          }
+      }
+      const auto respond = [&](const std::string& answer) {
+         const auto reply = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + std::to_string(answer.size()) + "\r\n\r\n" + answer;
+         send(client, reply.data(), reply.size(), 0);
+         close(client);
+      };
+      if (text.starts_with("GET /api/v1/competitions ")) {
+         ++competitionChecks;
+         respond(R"([{"id":3,"rom":"afm_113b","vpx_hash":null,"rom_zips":["afm_113b","afm_113"],"ends_at":"2027-01-06T00:00:00.000Z"}])");
+         continue;
       }
       auto results = nlohmann::json::array();
       const auto request = nlohmann::json::parse(text.substr(body));
-      for (const auto& game : request["games"]) results.push_back({{"id", game["id"]}, {"status", "saved"}});
+      for (const auto& game : request["games"]) {
+         results.push_back({{"id", game["id"]}, {"status", "saved"}});
+         if (!game.contains("competition")) continue;
+         lastEntry = game["competition"].dump();
+         results.back()["competition"] = {{"id", 3}, {"counted", true}};
+      }
       std::this_thread::sleep_for(std::chrono::milliseconds(delay));
       const auto answer = nlohmann::json{{"username", "SilverFlipper42"}, {"results", results}}.dump();
-      const auto reply = "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + std::to_string(answer.size()) + "\r\n\r\n" + answer;
       ++requests;
-      send(client, reply.data(), reply.size(), 0);
-      close(client);
+      respond(answer);
    }
 }
 static size_t Synced() {
@@ -211,12 +227,18 @@ int main(int argc,char** argv) {
    void* library=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);if(!library){std::cerr<<dlerror()<<'\n';return 1;}
    const auto load=reinterpret_cast<void(*)(uint32_t,const MsgPluginAPI*)>(dlsym(library,"ScoreTrackerPluginLoad"));
    const auto unload=reinterpret_cast<void(*)()>(dlsym(library,"ScoreTrackerPluginUnload"));assert(load&&unload);
-   for(unsigned cycle=0;cycle<5;++cycle){
+   for(unsigned cycle=0;cycle<6;++cycle){
       if (cycle == 4) { // Online Sync is off until the person turns it on.
          assert(requests == 0);
          auto player = nlohmann::json::parse(std::ifstream(playerFile));
          assert(player["enabled"] == false && player["key"].get<std::string>().size() == 64);
          player["enabled"] = true;
+         std::ofstream(playerFile) << player;
+      }
+      if (cycle == 5) {
+         assert(competitionChecks == 0 && lastEntry.empty()); // Competition mode is a separate switch.
+         auto player = nlohmann::json::parse(std::ifstream(playerFile));
+         player["competition"] = true;
          std::ofstream(playerFile) << player;
       }
       output=(root/std::to_string(cycle)).string();fs::create_directories(output);tablePath=(fs::path(output)/"AFM.vpx").string();
@@ -287,10 +309,18 @@ int main(int argc,char** argv) {
          Start();Complete(300);
          SettleSync(3);
          delay=0;
-         assert(Games()==3&&requests==3);
-         Event("ScoreTracker/RetryPending:1");Frame();assert(requests==3); // Nothing is sent twice.
+         assert(Games()==3&&requests>=2&&requests<=3); // Games that wait together go in one request.
+         const unsigned sent=requests;
+         Event("ScoreTracker/RetryPending:1");Frame();assert(requests==sent); // Nothing is sent twice.
          delay=300;
          Start();Complete(400);Frame(); // Leaving right after a game still lets its request finish.
+      }else if(cycle==5){
+         delay=0;
+         Idle();Start();Complete(500);SettleSync(1);
+         const auto entry=nlohmann::json::parse(lastEntry);
+         assert(competitionChecks>=1&&entry.size()==1&&entry["rom_codes"].empty()); // This table has no ROM ZIP.
+         const auto answer=playerFile.parent_path().parent_path()/"competition"/(History()["games"][0]["id"].get<std::string>()+".json");
+         assert(nlohmann::json::parse(std::ifstream(answer))["counted"]==true);
       }else{
          Idle();Start();Complete(111);assert(Games()==1&&notices.empty());
          controllerLive = false;

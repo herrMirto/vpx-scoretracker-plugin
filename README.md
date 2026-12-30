@@ -1,91 +1,17 @@
 # VPX ScoreTracker
 
 ScoreTracker is a Visual Pinball X plugin that saves the score of every game you
-finish. Each table gets a `scores.json` file next to it, and the ScoreTracker
-Viewer shows them all in one window.
+finish. The ScoreTracker Viewer, an app that comes with it, shows them all in one window.
 
-## Which tables work
+Everything for players is at **[vpinscoretracker.com](https://vpinscoretracker.com)**:
 
-ScoreTracker reads the scores from the table's ROM using Tom Logic's
-[pinball-memory-maps](https://github.com/tomlogic/pinball-memory-maps), which come
-with VPX.
-
-- **ROM tables (PinMAME):** saved when the ROM has a map. Most classic Williams,
-  Bally, Stern and Data East games have one.
-- **Stern Spike 2 (VPMU):** saved when you put a map for the ROM in the table's
-  `pinmame/memmaps` folder.
-- **Original tables without a ROM:** saved only if the table's script
-  [reports the game](#original-tables).
-
-Other tables play normally, but their games aren't saved.
-
-## Install
-
-You need VPX 10.9. Close it and run:
-
-**macOS (Apple silicon) and Linux (x86-64)**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.sh | bash
-```
-
-**Windows (PowerShell)**
-
-```powershell
-& ([scriptblock]::Create((Invoke-RestMethod -UseBasicParsing -Uri 'https://raw.githubusercontent.com/herrmirto/vpx-scoretracker-plugin/main/install.ps1')))
-```
-
-This installs the plugin and the Viewer and turns the plugin on. When it finishes,
-a message shows where the Viewer is. Run the command again to update; your scores are
-kept.
-
-If VPX's settings aren't in the default folder, end the command with
-`| bash -s -- --vpx-prefs DIR` (on Windows, add `-VpxPrefs DIR`). You can also
-[install from the ZIPs](https://vpinscoretracker.com/download#zips).
-
-## Use
-
-Play a game to the end and a short message confirms the score was saved. Closing the
-table before game over saves nothing.
-
-Open the Viewer to see your tables, best scores, recent games and each machine's own
-high scores:
-
-| System | Viewer |
-| --- | --- |
-| macOS | `~/Applications/ScoreTracker.app` (the Applications folder inside your home folder) |
-| Linux | `~/.local/opt/scoretracker-viewer/scoretracker-viewer` |
-| Windows | `%LOCALAPPDATA%\Programs\ScoreTracker\ScoreTracker.exe` |
-
-It uses the tables folder set in VPX; to choose another, click **Folders**.
-
-When there is a new version, the Viewer shows an **Update** button. It updates the Viewer and
-the plugin together; close VPX first. If you installed from the ZIPs in other folders, the
-button opens the download page instead.
-
-### Online Sync
-
-Turn on **Online Sync** in the Viewer to publish your scores on
-[vpinscoretracker.com](https://vpinscoretracker.com). It is off by default, and there
-is no sign-up: the website gives you a unique username, like `SilverFlipper42`, and you can add
-your initials.
-
-- When you turn it on, the Viewer sends the games not synced yet, after telling you how
-  many there are. From then on, the plugin sends each game when it ends.
-- Turn it off to play without sending anything. Those games are sent when you turn it on
-  again; to leave one out, remove it first.
-- Without internet nothing is lost: the games are sent the next time you open the table or
-  the Viewer.
-- What is sent: your initials, the table's file name, ROM, file hashes, and each game's scores,
-  date and duration. Removing a game in the Viewer doesn't remove it from the website.
-
-While it is off, your scores stay on your computer. To show table pictures, the Viewer looks up each
-table's ROM and name on VPinPlay and loads the image from
-[vpinmediadb](https://github.com/superhac/vpinmediadb).
-
-In VPX's Plugin Settings you can turn off the message or keep all scores in one folder.
+- [Download and install](https://vpinscoretracker.com/download)
+- [How it works](https://vpinscoretracker.com/how-it-works): the Viewer, Online Sync and competitions
+- [Which tables work](https://vpinscoretracker.com/about)
 
 ## The scores.json file
+
+The scores of each table are saved in a `scores.json` file next to it.
 
 ```json
 {
@@ -152,7 +78,7 @@ downloaded at the revision pinned in `scripts/stage-sdk.sh`.
 | `companion/` | The Viewer's interface (TypeScript), built into the app |
 | `tests/` | Plugin tests |
 | `scripts/` | SDK staging, version and packaging scripts |
-| `pages/` | The download page |
+| `pages/` | Sends the old GitHub page to the website |
 
 ## Credits
 

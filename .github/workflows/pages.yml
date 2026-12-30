@@ -1,4 +1,4 @@
-name: Publish installation page
+name: Publish redirect to the website
 
 # One-time repository setup: Settings → Pages → Source: GitHub Actions.
 

@@ -3,7 +3,9 @@
 #include "GameRecord.h"
 #include "../third-party/picosha2/picosha2.h"
 
+#include <algorithm>
 #include <array>
+#include <cstdint>
 #include <fstream>
 
 namespace ScoreTracker {
@@ -85,6 +87,39 @@ std::string Sha256File(const fs::path& path) {
       || fs::last_write_time(path, error) != modified || error) return {};
    hasher.finish();
    return picosha2::get_hash_hex_string(hasher);
+}
+
+std::vector<std::string> ZipCodes(const fs::path& path) {
+   constexpr size_t EndSize = 22, EntrySize = 46, MaxComment = 65535, MaxIndex = 1 << 20;
+   std::error_code error;
+   const auto size = path.empty() ? 0 : fs::file_size(path, error);
+   std::ifstream file(path, std::ios::binary);
+   if (error || !file || size < EndSize) return {};
+   const auto read = [&](uint64_t at, size_t count) {
+      std::string bytes(count, '\0');
+      file.seekg(std::streamoff(at));
+      return file.read(bytes.data(), std::streamsize(count)) ? bytes : std::string{};
+   };
+   const auto number = [](const std::string& bytes, size_t at, int count) {
+      uint32_t value = 0;
+      for (int i = count; i-- > 0;) value = value << 8 | uint8_t(bytes[at + size_t(i)]);
+      return value;
+   };
+   const auto tail = read(size - std::min<uint64_t>(size, EndSize + MaxComment), size_t(std::min<uint64_t>(size, EndSize + MaxComment)));
+   const auto end = tail.rfind(std::string("PK\x05\x06", 4));
+   if (end == std::string::npos || end + EndSize > tail.size()) return {};
+   const size_t indexSize = number(tail, end + 12, 4), indexStart = number(tail, end + 16, 4);
+   if (indexSize > MaxIndex || indexStart + uint64_t(indexSize) > size) return {};
+   const auto index = read(indexStart, indexSize);
+   std::vector<std::string> codes;
+   for (size_t at = 0; at + EntrySize <= index.size() && number(index, at, 4) == 0x02014b50;
+        at += EntrySize + number(index, at + 28, 2) + number(index, at + 30, 2) + number(index, at + 32, 2)) {
+      if (!number(index, at + 24, 4)) continue; // Folders and empty files.
+      std::string code;
+      for (int shift = 28; shift >= 0; shift -= 4) code += "0123456789abcdef"[number(index, at + 16, 4) >> shift & 15];
+      codes.push_back(std::move(code));
+   }
+   return codes;
 }
 
 fs::path FindRomArchive(const fs::path& table, std::string_view rom,

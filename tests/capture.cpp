@@ -261,6 +261,23 @@ static void Hashes(const fs::path& root) {
    assert(FindRomArchive(table, "../test", ini, fallback).empty());
    assert(FindRomArchive(table, "missing", ini, fallback).empty());
 
+   // A ZIP with "a.bin" ("hello"), a folder and an empty file.
+   const auto entry = [](std::string_view crc, char size, std::string_view name) {
+      std::string text("PK\x01\x02", 4);
+      text += std::string(12, '\0'); text += crc; text += std::string(4, '\0'); text += size; text += std::string(3, '\0');
+      text += char(name.size()); text += std::string(17, '\0'); text += name;
+      return text;
+   };
+   const auto index = entry("\x86\xa6\x10\x36", 5, "a.bin") + entry(std::string(4, '\0'), 0, "dir/") + entry("\x01\x02\x03\x04", 9, "b.bin");
+   const auto zip = "data" + index + std::string("PK\x05\x06\0\0\0\0\x03\0\x03\0", 12) + char(index.size()) + std::string(3, '\0') + '\4' + std::string(3, '\0') + std::string("\2\0hi", 4);
+   Write(local / "codes.zip", zip);
+   assert((ZipCodes(local / "codes.zip") == std::vector<std::string>{"3610a686", "04030201"}));
+   for (size_t cut : {size_t(0), size_t(10), zip.size() / 2, zip.size() - 10}) {
+      Write(local / "codes.zip", zip.substr(0, cut));
+      assert(ZipCodes(local / "codes.zip").empty());
+   }
+   assert(ZipCodes({}).empty() && ZipCodes(root / "missing.zip").empty() && ZipCodes(root).empty());
+
    auto game = Game(root);
    game.vpxHash = abc;
    auto record = GameJson(game);

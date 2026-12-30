@@ -42,4 +42,8 @@ export interface NvramDocument {
 
 export interface UpdateState { version: string; failed: boolean }
 
-export type OnlineState = { available: false } | { available: true; enabled: boolean; initials: string; username: string };
+/** The website's answer about a game played in competition mode. */
+export interface CompetitionAnswer { id: number; counted: boolean; reason?: string }
+export type OnlineState = { available: false } | {
+  available: true; enabled: boolean; competition: boolean; initials: string; username: string; games: Record<string, CompetitionAnswer>;
+};

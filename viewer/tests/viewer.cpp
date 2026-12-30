@@ -4,6 +4,7 @@
 #include "HistoryFile.h"
 #include "Host.h"
 #include "Nvram.h"
+#include "Competition.h"
 #include "OnlineSync.h"
 #include "Scores.h"
 #include "Update.h"
@@ -148,6 +149,9 @@ struct Website {
    std::string key;
    int status = 200;
    std::function<void()> during;
+   std::map<std::string, Json> verdicts; // Game id -> what the website says about the competition.
+   std::vector<std::string> photos;
+   int photoStatus = 200;
    Website() {
       http.Post("/api/v1/games", [this](const httplib::Request& request, httplib::Response& response) {
          key = request.get_header_value("Authorization");
@@ -158,9 +162,20 @@ struct Website {
             const bool zero = game["scores"][0]["score"] == 0;
             results.push_back(zero ? Json{{"id", game["id"]}, {"status", "rejected"}, {"reason", "The score is zero."}}
                : Json{{"id", game["id"]}, {"status", "saved"}});
+            if (const auto verdict = verdicts.find(game["id"]); verdict != verdicts.end()) results.back()["competition"] = verdict->second;
          }
          response.status = status;
          response.set_content(Json{{"player", "x"}, {"username", "SilverFlipper42"}, {"results", results}}.dump(), "application/json");
+      });
+      http.Get("/api/v1/competitions", [](const httplib::Request&, httplib::Response& response) {
+         response.set_content(R"([{"id":3,"rom":"afm_113b","vpx_hash":null,"rom_zips":["afm_113b","afm_113"],"ends_at":"2027-01-06T00:00:00.000Z"},
+            {"id":4,"rom":null,"vpx_hash":"abc","rom_zips":[],"ends_at":"2027-01-06T00:00:00.000Z"}])", "application/json");
+      });
+      http.Post(R"(/api/v1/games/([0-9a-f]+)/photo)", [this](const httplib::Request& request, httplib::Response& response) {
+         CHECK(request.get_header_value("Content-Type") == "image/png" && request.get_header_value("Authorization").starts_with("Bearer "));
+         photos.push_back(request.matches[1].str() + ":" + request.body);
+         response.status = photoStatus;
+         response.set_content("{}", "application/json");
       });
       const auto url = "http://127.0.0.1:" + std::to_string(http.bind_to_any_port("127.0.0.1"));
 #ifdef _WIN32
@@ -260,6 +275,57 @@ void Sync() {
    site.Stop();
    CHECK(SyncGames(data, {one}, stop).error == "No connection");
 }
+
+void Competitions() {
+   Temp t;
+   Website site;
+   const auto data = t.root / "data", history = t.root / "scores.json";
+   std::atomic<bool> stop {false};
+   const auto sync = [&] { return SyncGames(data, {history}, stop).error; };
+   const auto id = [](int game) { return Game(game)["id"].get<std::string>(); };
+   const auto photo = [&](int game) { return CompetitionFile(data, id(game), ".png"); };
+
+   // It needs both switches, and saving the initials keeps it.
+   SavePlayer(data, true, "AN3");
+   CHECK(ActiveCompetitions(data).empty());
+   SavePlayer(data, false, "AN3", true);
+   CHECK(ActiveCompetitions(data).empty());
+   CHECK(SavePlayer(data, true, "AN3").competition);
+   auto active = ActiveCompetitions(data);
+   CHECK(active.size() == 2 && active[0].rom == "afm_113b" && active[0].romZips.size() == 2 && active[1].rom.empty() && active[1].vpxHash == "abc");
+
+   // 1 counts, 2 doesn't, 3 had no competition after all, 4 is a normal game.
+   Write(history, Json{{"games", {Game(1, {10}), Game(2, {20}), Game(3, {30}), Game(4, {40})}}}.dump());
+   for (int game : {1, 2, 3}) { SaveCompetitionEntry(data, id(game), {"066b8fec"}); Write(photo(game), std::string("png\0", 4) + char('0' + game)); }
+   site.verdicts = {{id(1), {{"id", 3}, {"counted", true}}}, {id(2), {{"id", 3}, {"counted", false}, {"reason", "Use the table."}}}};
+   site.status = 500;
+   CHECK(!sync().empty() && site.photos.empty() && fs::exists(photo(2)) && CompetitionAnswers(data).empty());
+   site.status = 200; site.photoStatus = 503; site.bodies.clear();
+   CHECK(sync().find("503") != std::string::npos);
+   const auto& sent = site.bodies.at(0)["games"];
+   CHECK(sent[0]["competition"]["rom_codes"][0] == "066b8fec" && !sent[3].contains("competition"));
+   const auto answers = CompetitionAnswers(data);
+   CHECK(answers.size() == 2 && answers[id(1)]["counted"] == true && answers[id(2)]["reason"] == "Use the table.");
+   CHECK(fs::exists(photo(1)));
+
+   // The photo is tried again without sending the games again, and only the one that counts is sent.
+   site.photoStatus = 200; site.photos.clear(); site.bodies.clear();
+   CHECK(sync().empty() && site.bodies.empty());
+   CHECK(site.photos == std::vector<std::string>{id(1) + ":" + std::string("png\0001", 5)});
+   for (int game : {1, 2, 3}) CHECK(!fs::exists(photo(game)));
+   // One that comes too late isn't tried forever.
+   Write(photo(1), "png"); site.photoStatus = 404;
+   CHECK(sync().empty() && !fs::exists(photo(1)));
+
+   ForgetCompetitionGame(data, id(2));
+   CHECK(CompetitionAnswers(data).size() == 1);
+   Write(CompetitionFile(data, id(1), ".json"), "damaged");
+   CHECK(CompetitionAnswers(data).empty() && CompetitionEntry(data, id(1)).is_null());
+   site.Stop();
+   CHECK(ActiveCompetitions(data).size() == 2); // The last known list.
+   fs::remove(data / "online" / "competitions.json");
+   CHECK(Throws([&] { ActiveCompetitions(data); }, "No connection"));
+}
 }
 
 int main(int argc, char** argv) {
@@ -270,6 +336,7 @@ int main(int argc, char** argv) {
       Malformed();
       Nvram();
       Sync();
+      Competitions();
       CHECK(IsNewer("1.0.10", "1.0.9") && IsNewer("2.0.0", "1.9.9") && !IsNewer("1.0.0", "1.0.0") && !IsNewer("1.0.0", "1.0.1"));
       CHECK(Throws([] { IsNewer("1.0", "1.0.0"); }) && Throws([] { IsNewer("1.0.1; rm", "1.0.0"); }));
       // Optional: representative upstream pinball-memory-maps must load.

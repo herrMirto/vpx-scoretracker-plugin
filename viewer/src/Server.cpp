@@ -4,6 +4,7 @@
 #include "HistoryFile.h"
 #include "Host.h"
 #include "Nvram.h"
+#include "Competition.h"
 #include "OnlineSync.h"
 #include "Scores.h"
 #include "Update.h"
@@ -141,7 +142,8 @@ struct Server::Impl {
    Json Online() {
       if (!desktop) return {{"available", false}};
       const auto player = LoadPlayer(options.data);
-      return {{"available", true}, {"enabled", player.enabled}, {"initials", player.initials}, {"username", player.username}};
+      return {{"available", true}, {"enabled", player.enabled}, {"initials", player.initials}, {"username", player.username},
+         {"competition", player.competition}, {"games", CompetitionAnswers(options.data)}};
    }
    void Quit() {
       if (options.hooks.quit) std::thread([quit = options.hooks.quit] {
@@ -258,12 +260,14 @@ struct Server::Impl {
          if (!value.contains("scoreSource") || !value["scoreSource"].is_string()) throw std::runtime_error("Invalid history source");
          const auto id = value.contains("scoreId") && value["scoreId"].is_string() ? value["scoreId"].get<std::string>() : std::string{};
          RemoveGame(Tables(), value["scoreSource"].get<std::string>(), id);
+         if (desktop) ForgetCompetitionGame(options.data, id);
          Send(response, {{"removed", true}});
       });
       http.Get("/api/online", [this](const httplib::Request&, httplib::Response& response) { Send(response, Online()); });
       http.Post("/api/online", [this](const httplib::Request& request, httplib::Response& response) {
          const auto value = Body(request);
-         SavePlayer(options.data, value.at("enabled").get<bool>(), value.at("initials").get<std::string>());
+         SavePlayer(options.data, value.at("enabled").get<bool>(), value.at("initials").get<std::string>(),
+            value.at("competition").get<bool>());
          Send(response, Online());
       });
       http.Post("/api/online/sync", [this](const httplib::Request& request, httplib::Response& response) {
@@ -274,10 +278,12 @@ struct Server::Impl {
          const auto result = SyncGames(options.data, histories, closing, true);
          Log({{"event", "online.sync"}, {"games", result.games.size()}, {"error", result.error}});
          Send(response, {{"games", result.games.empty() ? Json::object() : Json(result.games)}, {"error", result.error},
-            {"username", LoadPlayer(options.data).username}});
+            {"online", Online()}});
       });
-      http.Post("/api/online/open", [this](const httplib::Request&, httplib::Response& response) {
-         if (options.hooks.open) options.hooks.open(SiteUrl() + "/players/" + PlayerId(LoadPlayer(options.data).key));
+      http.Post("/api/online/open", [this](const httplib::Request& request, httplib::Response& response) {
+         const auto competition = request.has_param("competition") ? std::stoll(request.get_param_value("competition")) : 0;
+         if (options.hooks.open) options.hooks.open(SiteUrl() + (competition > 0 ? "/competitions/" + std::to_string(competition)
+            : "/players/" + PlayerId(LoadPlayer(options.data).key)));
          Send(response, nullptr);
       });
       http.Get("/api/update", [this](const httplib::Request&, httplib::Response& response) {

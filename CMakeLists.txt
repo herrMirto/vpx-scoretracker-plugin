@@ -21,7 +21,7 @@ elseif(WIN32)
 else()
    set(HTTP_SOURCE src/Http_linux.cpp)
 endif()
-add_library(ScoreTrackerSync STATIC src/OnlineSync.cpp src/OnlineSync.h src/Http.h ${HTTP_SOURCE}
+add_library(ScoreTrackerSync STATIC src/OnlineSync.cpp src/OnlineSync.h src/Competition.cpp src/Competition.h src/Http.h ${HTTP_SOURCE}
    src/GameRecord.cpp src/HistoryFile.cpp)
 set_target_properties(ScoreTrackerSync PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(ScoreTrackerSync PRIVATE src third-party/include)
