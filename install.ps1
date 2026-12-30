@@ -148,6 +148,23 @@ function Add-StagedItem {
     $change
 }
 
+# A program that has just closed, or an antivirus, can keep files busy for a few seconds.
+function Move-Installed {
+    param([string]$From, [string]$To)
+
+    for ($attempt = 1; ; $attempt++) {
+        try {
+            Move-Item -LiteralPath $From -Destination $To
+            return
+        } catch {
+            if ($attempt -eq 10) {
+                throw
+            }
+            Start-Sleep -Milliseconds 500
+        }
+    }
+}
+
 $temp = Join-Path ([IO.Path]::GetTempPath()) ('scoretracker-install.' + [guid]::NewGuid().ToString('N'))
 $changes = [System.Collections.Generic.List[hashtable]]::new()
 $lock = $null
@@ -210,10 +227,10 @@ try {
 
     foreach ($change in $changes) {
         if (Test-Path -LiteralPath $change.Target) {
-            Move-Item -LiteralPath $change.Target -Destination $change.Previous
+            Move-Installed $change.Target $change.Previous
         }
         $change.Installing = $true
-        Move-Item -LiteralPath $change.New -Destination $change.Target
+        Move-Installed $change.New $change.Target
     }
     $committed = $true
 

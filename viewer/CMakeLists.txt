@@ -16,7 +16,7 @@ add_custom_command(OUTPUT "${VIEWER_HTML_SOURCE}"
    COMMENT "Embedding the Viewer interface")
 
 set(VIEWER_CORE_SOURCES
-   src/Host.cpp src/Host.h src/Nvram.cpp src/Nvram.h src/Scores.cpp src/Scores.h src/Server.cpp src/Server.h
+   src/Host.cpp src/Host.h src/Nvram.cpp src/Nvram.h src/Scores.cpp src/Scores.h src/Server.cpp src/Server.h src/Update.cpp src/Update.h
    ../src/FileHashes.cpp)
 add_library(ScoreTrackerViewerCore STATIC ${VIEWER_CORE_SOURCES})
 target_include_directories(ScoreTrackerViewerCore PUBLIC src ../src ../third-party/include "${VIEWER_DEPS}/include")

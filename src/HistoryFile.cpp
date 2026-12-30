@@ -44,7 +44,7 @@ HistoryLock::HistoryLock(const fs::path& directory, std::optional<std::chrono::m
    }
    m_handle = handle;
 #else
-   m_fd = open((directory / ".scoretracker.lock").c_str(), O_CREAT | O_RDWR, 0600);
+   m_fd = open((directory / ".scoretracker.lock").c_str(), O_CREAT | O_RDWR | O_CLOEXEC, 0600);
    if (m_fd < 0) throw std::system_error(errno, std::generic_category(), "Cannot open history lock");
    while (flock(m_fd, LOCK_EX | (timeout ? LOCK_NB : 0)) != 0) {
       const int error = errno;

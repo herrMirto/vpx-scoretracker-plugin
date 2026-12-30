@@ -2,7 +2,7 @@ import { backend, request, post, cancelScan, scanScores, type Configuration } fr
 import packageMetadata from "../package.json";
 import { normalizeTableIdentity, selectVPinPlayItem, type LookupAttempt, type VPinPlayItem } from "./media-match.ts";
 import "./styles.css";
-import type { GameRecord, NvramDocument, OnlineState, ScanSnapshot } from "./types";
+import type { GameRecord, NvramDocument, OnlineState, ScanSnapshot, UpdateState } from "./types";
 
 let desktopMode = false;
 let readOnly = true;
@@ -100,6 +100,9 @@ let detailTab: "overview" | "history" = "overview";
 let chartRange: "all" | "5" = "all";
 let selectedScoreIndex = -1;
 let online: OnlineState = { available: false };
+let update: UpdateState = { version: "", failed: false };
+let updating = false;
+let updateError = "";
 let syncing = false;
 let syncError = "";
 let initialsDraft: string | null = null;
@@ -222,6 +225,11 @@ function scanStatusText(): string {
 
 function renderNotices(): string {
   const notices: string[] = [];
+  if (update.version) {
+    const text = updating ? "Updating… ScoreTracker will close and open again."
+      : updateError || `${update.failed ? "The update didn't finish, so nothing changed. " : ""}Version ${update.version} is available.`;
+    notices.push(`<div class="notice update" role="status"><span>${esc(text)}</span><button id="update" class="button primary" type="button" ${updating || busy || syncing ? "disabled" : ""}>Update</button></div>`);
+  }
   if (busy) notices.push(`<div id="scan-status" class="notice scan-status" role="status">${scanStatusText()}</div>`);
   if (fatalError) notices.push(`<div class="notice error" role="alert">${esc(fatalError)}</div>`);
   if (snapshot?.warnings.length) {
@@ -608,7 +616,6 @@ function renderWebFolders(root: string): string {
   <form id="setup-form" class="web-folders-form">
     <label for="vpx-path">Visual Pinball installation</label><div class="setup-path"><input id="vpx-path" name="vpxRoot" value="${esc(vpxRoot)}" placeholder="Select your Visual Pinball installation"><button type="button" id="choose-vpx" class="button secondary">Browse…</button></div>
     <button type="submit" class="button secondary" ${setupBusy || !root ? "disabled" : ""}>Save folders</button>
-    <p>Install or update the plugin using its separate ZIP in the VPX plugins directory.</p>
     <p id="setup-status" role="status">${esc(setupStatus)}</p>
   </form>`;
 }
@@ -703,6 +710,7 @@ function wireEvents(): void {
   wireScorePointTooltips();
   wireArtwork();
   document.querySelector("#online-toggle")?.addEventListener("click", () => { void toggleOnlineSync(); });
+  document.querySelector("#update")?.addEventListener("click", () => { void installUpdate(); });
   document.querySelector("#online-page")?.addEventListener("click", () => { void post("/api/online/open").catch(showError); });
   document.querySelector<HTMLInputElement>("#online-initials")?.addEventListener("input", event => {
     const input = event.target as HTMLInputElement;
@@ -818,6 +826,19 @@ function ask(title: string, text: string, action: string): Promise<boolean> {
 }
 function showError(error: unknown): void {
   fatalError = error instanceof Error ? error.message : String(error);
+  render();
+}
+async function checkForUpdate(): Promise<void> {
+  update = await request<UpdateState>("/api/update");
+  if (update.version) render();
+}
+async function installUpdate(): Promise<void> {
+  if (updating || busy || syncing) return;
+  updating = true; updateError = ""; render();
+  try {
+    const result = await post<{ started: boolean; error: string }>("/api/update");
+    updating = result.started; updateError = result.error;
+  } catch (error) { updating = false; updateError = error instanceof Error ? error.message : String(error); }
   render();
 }
 async function toggleOnlineSync(): Promise<void> {
@@ -984,7 +1005,7 @@ async function initialize(): Promise<void> {
     fatalError = "";
     render();
     if (preferences.getItem(TABLES_ROOT_KEY)) void scanConfiguredRoot();
-
+    if (desktopMode) void checkForUpdate().catch(error => diagnostic("error", "update.check_failed", errorDetails(error)));
   } catch (error) { fatalError = `Cannot connect to the Viewer. ${String(error)}`; render(); }
 }
 

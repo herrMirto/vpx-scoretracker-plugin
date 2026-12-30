@@ -1,16 +1,20 @@
 // license:GPLv3+
-#include "HttpPost.h"
+#include "Http.h"
 #include <stdexcept>
 #import <Foundation/Foundation.h>
 
 namespace ScoreTracker {
-HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& json) {
+namespace {
+// Without a key it is a GET.
+HttpResponse Send(const std::string& url, const std::string& key, const std::string& json) {
    @autoreleasepool {
       NSMutableURLRequest* request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:@(url.c_str())]];
-      request.HTTPMethod = @"POST";
-      request.HTTPBody = [NSData dataWithBytes:json.data() length:json.size()];
-      [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-      [request setValue:@(("Bearer " + key).c_str()) forHTTPHeaderField:@"Authorization"];
+      if (!key.empty()) {
+         request.HTTPMethod = @"POST";
+         request.HTTPBody = [NSData dataWithBytes:json.data() length:json.size()];
+         [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+         [request setValue:@(("Bearer " + key).c_str()) forHTTPHeaderField:@"Authorization"];
+      }
       NSURLSessionConfiguration* configuration = NSURLSessionConfiguration.ephemeralSessionConfiguration;
       configuration.timeoutIntervalForRequest = 8;
       configuration.timeoutIntervalForResource = 8;
@@ -30,4 +34,7 @@ HttpResponse HttpPost(const std::string& url, const std::string& key, const std:
       return response;
    }
 }
+}
+HttpResponse HttpGet(const std::string& url) { return Send(url, {}, {}); }
+HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& json) { return Send(url, key, json); }
 }

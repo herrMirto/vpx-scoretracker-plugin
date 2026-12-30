@@ -5,6 +5,8 @@
 
 namespace ScoreTracker {
 struct HttpResponse { int status = 0; std::string body; };
-// Sends JSON with a Bearer key and waits a few seconds at most. Throws when there is no answer.
+// Both wait a few seconds at most and throw when there is no answer.
+HttpResponse HttpGet(const std::string& url);
+// Sends JSON with a Bearer key.
 HttpResponse HttpPost(const std::string& url, const std::string& key, const std::string& json);
 }

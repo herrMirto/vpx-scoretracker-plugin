@@ -41,6 +41,10 @@ also test real maps.
 Set `SCORETRACKER_SITE` (for example `http://localhost:8787`) to make the plugin and the
 Viewer send scores to a local copy of the website.
 
+Set `SCORETRACKER_UPDATES` to a server with the paths `/releases/latest` and `/v1.0.1/install.sh`
+(or `install.ps1`) to test an update without publishing it. The log is in
+`update/update.log`, in the Viewer's data folder.
+
 ## Service mode
 
 To show the scores in a browser, for example on a cabinet (read-only):

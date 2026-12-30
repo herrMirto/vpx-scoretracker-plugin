@@ -136,6 +136,7 @@ int Run() {
    options.hooks.show = [&, native] { window.dispatch([native] { Platform::BringToFront(native); }); };
    options.hooks.reveal = [&](const fs::path& path) { window.dispatch([path] { Platform::Reveal(path); }); };
    options.hooks.open = [&](const std::string& address) { window.dispatch([address] { Platform::OpenUrl(address); }); };
+   options.reopen = true;
    options.hooks.quit = [&] { window.dispatch([&window] { window.terminate(); }); };
    Server server(std::move(options));
    WriteSession(session, server.Url());

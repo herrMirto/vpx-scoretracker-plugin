@@ -6,6 +6,7 @@
 #include "Nvram.h"
 #include "OnlineSync.h"
 #include "Scores.h"
+#include "Update.h"
 #include "../../third-party/picosha2/picosha2.h"
 #include <atomic>
 #include <chrono>
@@ -64,7 +65,8 @@ struct Server::Impl {
    std::string token, address, url, scriptHash;
    fs::path configPath, logPath;
    Settings settings;
-   std::mutex settingsMutex, logMutex, syncMutex;
+   std::string newVersion;
+   std::mutex settingsMutex, logMutex, syncMutex, updateMutex;
    std::atomic<bool> selecting {false}, closing {false};
    httplib::Server http;
    std::thread thread;
@@ -140,6 +142,12 @@ struct Server::Impl {
       if (!desktop) return {{"available", false}};
       const auto player = LoadPlayer(options.data);
       return {{"available", true}, {"enabled", player.enabled}, {"initials", player.initials}, {"username", player.username}};
+   }
+   void Quit() {
+      if (options.hooks.quit) std::thread([quit = options.hooks.quit] {
+         std::this_thread::sleep_for(std::chrono::milliseconds(100));
+         quit();
+      }).detach();
    }
    static Json Body(const httplib::Request& request, size_t limit = 65536) {
       if (request.body.size() > limit) throw std::runtime_error("Request too large");
@@ -272,6 +280,31 @@ struct Server::Impl {
          if (options.hooks.open) options.hooks.open(SiteUrl() + "/players/" + PlayerId(LoadPlayer(options.data).key));
          Send(response, nullptr);
       });
+      http.Get("/api/update", [this](const httplib::Request&, httplib::Response& response) {
+         std::lock_guard lock(updateMutex);
+         const bool failed = desktop && TakeUpdateFailure(options.data);
+         try { newVersion = desktop ? FindNewVersion(options.version) : ""; }
+         catch (const std::exception& error) { Log({{"event", "update.check_failed"}, {"error", error.what()}}); }
+         Send(response, {{"version", newVersion}, {"failed", failed}});
+      });
+      // Installs the version found above, or opens the download page when this copy wasn't installed by the installer.
+      http.Post("/api/update", [this](const httplib::Request&, httplib::Response& response) {
+         std::lock_guard lock(updateMutex);
+         if (newVersion.empty()) throw std::runtime_error("There is no new version");
+         const auto prefs = InstalledPrefs();
+         if (!prefs) {
+            if (options.hooks.open) options.hooks.open(SiteUrl() + "/download");
+            return Send(response, {{"started", false}, {"error", ""}});
+         }
+         try { StartUpdate(options.data, newVersion, *prefs, options.reopen); }
+         catch (const std::exception& error) {
+            Log({{"event", "update.not_started"}, {"error", error.what()}});
+            return Send(response, {{"started", false}, {"error", error.what()}});
+         }
+         Log({{"event", "update.started"}, {"version", newVersion}});
+         Send(response, {{"started", true}, {"error", ""}});
+         Quit();
+      });
       http.Post("/api/show-window", [this](const httplib::Request&, httplib::Response& response) {
          if (options.hooks.show) options.hooks.show();
          Send(response, {{"shown", true}});
@@ -287,10 +320,7 @@ struct Server::Impl {
       });
       http.Post("/api/quit", [this](const httplib::Request&, httplib::Response& response) {
          Send(response, {{"stopped", true}});
-         if (options.hooks.quit) std::thread([quit = options.hooks.quit] {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-            quit();
-         }).detach();
+         Quit();
       });
    }
 };

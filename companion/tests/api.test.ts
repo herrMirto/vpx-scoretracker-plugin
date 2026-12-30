@@ -26,7 +26,9 @@ async function until<T>(label: string, child: ChildProcess, probe: () => Promise
 }
 // A stand-in for the website, so the tests never send anything to the real one.
 const uploads: {key?: string; body: any}[] = [];
+let latest = '99.0.0';
 const website = createServer(async (request, response) => {
+  if (request.url === '/releases/latest') { response.end(JSON.stringify({tag_name: `v${latest}`})); return; }
   let text = '';
   for await (const chunk of request) text += chunk;
   const body = JSON.parse(text);
@@ -37,7 +39,7 @@ await new Promise<void>(resolve => website.listen(0, '127.0.0.1', resolve));
 website.unref();
 const site = `http://127.0.0.1:${(website.address() as AddressInfo).port}`;
 function launch(args: string[]): ChildProcess {
-  const child = spawn(viewer!, args, {stdio: ['ignore', 'inherit', 'inherit'], env: {...process.env, SCORETRACKER_SITE: site}});
+  const child = spawn(viewer!, args, {stdio: ['ignore', 'inherit', 'inherit'], env: {...process.env, SCORETRACKER_SITE: site, SCORETRACKER_UPDATES: site}});
   children.add(child);
   child.once('exit', () => children.delete(child));
   return child;
@@ -122,6 +124,13 @@ test('desktop API preserves settings, streams histories, guards sessions and del
   assert.equal(uploads.length, 1); assert.equal(uploads[0].body.initials, 'AN3');
   assert.match(uploads[0].key ?? '', /^Bearer [0-9a-f]{64}$/);
   assert.equal((await (await request('/api/scores')).json()).games[0].synced, true);
+  step('updates');
+  const update = async () => (await request('/api/update')).json();
+  assert.deepEqual(await update(), {version: '99.0.0', failed: false});
+  // This copy is not where the installer puts it, so nothing is installed.
+  assert.deepEqual(await online('/api/update', undefined), {started: false, error: ''});
+  for (latest of ['0.0.1', 'nonsense']) assert.deepEqual(await update(), {version: '', failed: false});
+  assert.equal(await status(request('/api/update', 'POST')), 400);
   step('log and removal');
   assert.equal(await status(request('/api/log', 'POST', {event: 'integration-test'})), 200);
   assert.match(await readFile(join(data, 'scoretracker-viewer.log'), 'utf8'), /integration-test/);

@@ -6,6 +6,7 @@
 #include "Nvram.h"
 #include "OnlineSync.h"
 #include "Scores.h"
+#include "Update.h"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -269,6 +270,8 @@ int main(int argc, char** argv) {
       Malformed();
       Nvram();
       Sync();
+      CHECK(IsNewer("1.0.10", "1.0.9") && IsNewer("2.0.0", "1.9.9") && !IsNewer("1.0.0", "1.0.0") && !IsNewer("1.0.0", "1.0.1"));
+      CHECK(Throws([] { IsNewer("1.0", "1.0.0"); }) && Throws([] { IsNewer("1.0.1; rm", "1.0.0"); }));
       // Optional: representative upstream pinball-memory-maps must load.
       if (const char* maps = std::getenv("SCORETRACKER_MAPS_ROOT"); maps && *maps)
          for (const char* rom : {"taf_l7", "afm_113", "fh_l9", "t2_l8", "acd_170"}) LoadMap(Utf8Path(maps), rom);

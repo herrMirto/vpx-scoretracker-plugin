@@ -59,6 +59,10 @@ high scores:
 
 It uses the tables folder set in VPX; to choose another, click **Folders**.
 
+When there is a new version, the Viewer shows an **Update** button. It updates the Viewer and
+the plugin together; close VPX first. If you installed from the ZIPs in other folders, the
+button opens the download page instead.
+
 ### Online Sync
 
 Turn on **Online Sync** in the Viewer to publish your scores on

@@ -2,7 +2,7 @@
 #include "OnlineSync.h"
 #include "GameRecord.h"
 #include "HistoryFile.h"
-#include "HttpPost.h"
+#include "Http.h"
 #include "../third-party/picosha2/picosha2.h"
 #include <algorithm>
 #include <cstdlib>

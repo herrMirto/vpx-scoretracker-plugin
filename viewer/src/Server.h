@@ -26,6 +26,7 @@ struct ServerOptions {
    std::string host = "127.0.0.1";
    int port = 0;
    DesktopHooks hooks;
+   bool reopen = false; // Open the window again after an update.
 };
 
 class Server {
