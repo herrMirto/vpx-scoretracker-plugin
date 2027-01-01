@@ -58,14 +58,13 @@ fs::path Executable() {
    return fs::read_symlink("/proc/self/exe");
 #endif
 }
-// The same places as in install.sh and install.ps1.
-fs::path InstalledExecutable() {
-#ifdef _WIN32
-   return Utf8Path(Environment("LOCALAPPDATA")) / "Programs/ScoreTracker/ScoreTracker.exe";
-#elif defined(__APPLE__)
-   return HomeDirectory() / "Applications/ScoreTracker.app/Contents/MacOS/ScoreTracker";
+// The plugin's folder has the Viewer in viewer/.
+fs::path PluginFolder() {
+   const auto folder = fs::canonical(Executable()).parent_path();
+#ifdef __APPLE__
+   return folder.parent_path().parent_path().parent_path().parent_path(); // viewer/ScoreTracker.app/Contents/MacOS
 #else
-   return HomeDirectory() / ".local/opt/scoretracker-viewer/scoretracker-viewer";
+   return folder.parent_path();
 #endif
 }
 bool VpxIsOpen() {
@@ -98,11 +97,10 @@ std::string FindNewVersion(const std::string& current) {
 }
 
 std::optional<fs::path> InstalledPrefs() {
-   std::error_code error;
-   if (!fs::equivalent(Executable(), InstalledExecutable(), error) || error) return std::nullopt;
-   const auto ini = FindIni({});
-   if (!ini || !fs::exists(ini->parent_path() / "plugins/scoretracker/plugin.cfg", error)) return std::nullopt;
-   return ini->parent_path();
+   const auto plugin = PluginFolder(), plugins = plugin.parent_path(), prefs = plugins.parent_path();
+   const bool installed = plugin.filename() == "scoretracker" && plugins.filename() == "plugins"
+      && fs::is_regular_file(plugin / "plugin.cfg") && fs::is_regular_file(prefs / "VPinballX.ini");
+   return installed ? std::optional(prefs) : std::nullopt;
 }
 
 void StartUpdate(const fs::path& data, const std::string& version, const fs::path& prefs, bool reopen) {
@@ -129,7 +127,7 @@ void StartUpdate(const fs::path& data, const std::string& version, const fs::pat
    SetVariable(L"ST_PREFS", prefs);
    SetVariable(L"ST_LOG", log);
    SetVariable(L"ST_FAILED", failed);
-   SetVariable(L"ST_VIEWER", reopen ? InstalledExecutable().make_preferred() : fs::path());
+   SetVariable(L"ST_VIEWER", reopen ? fs::canonical(Executable()) : fs::path());
    SetEnvironmentVariableW(L"CI", L"1"); // No message at the end.
    std::wstring command = L"powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \""
       L"Wait-Process -Id $env:ST_PID -Timeout 30 -ErrorAction SilentlyContinue; "
@@ -155,7 +153,7 @@ void StartUpdate(const fs::path& data, const std::string& version, const fs::pat
       "[ -z \"$7\" ] || exec \"$7\"\n";
 #endif
    std::vector<std::string> arguments {"sh", "-c", run, "sh", std::to_string(getpid()), PathUtf8(script), version, PathUtf8(prefs),
-      PathUtf8(log), PathUtf8(failed), reopen ? PathUtf8(InstalledExecutable()) : ""};
+      PathUtf8(log), PathUtf8(failed), reopen ? PathUtf8(fs::canonical(Executable())) : ""};
    std::vector<char*> raw;
    for (auto& argument : arguments) raw.push_back(argument.data());
    raw.push_back(nullptr);

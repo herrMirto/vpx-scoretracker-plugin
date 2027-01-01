@@ -42,14 +42,12 @@ case "$(uname -s):$(uname -m)" in
     Darwin:arm64)
         platform=macos-arm64
         prefs_root="$HOME/Library/Application Support/VPinballX"
-        viewer="$HOME/Applications/ScoreTracker.app"
-        viewer_entry=Contents/MacOS/ScoreTracker
+        viewer_entry=ScoreTracker.app/Contents/MacOS/ScoreTracker
         library=plugin-scoretracker.dylib
         ;;
     Linux:x86_64)
         platform=linux-x64
         prefs_root="${XDG_DATA_HOME:-$HOME/.local/share}/VPinballX"
-        viewer="$HOME/.local/opt/scoretracker-viewer"
         viewer_entry=scoretracker-viewer
         library=plugin-scoretracker.so
         ;;
@@ -153,35 +151,30 @@ download() {
     [[ "${actual%% *}" == "$expected" ]] || fail "SHA-256 mismatch for $asset."
 }
 
-plugin_asset="scoretracker-plugin-$version-$platform.zip"
-viewer_asset="scoretracker-viewer-$version-$platform.zip"
+asset="scoretracker-$version-$platform.zip"
 printf 'Downloading ScoreTracker %s for %s...\n' "$version" "$platform"
-download "$plugin_asset"
-download "$viewer_asset"
+download "$asset"
 
-mkdir "$temp/plugin" "$temp/viewer"
+mkdir "$temp/files"
 if [[ "$platform" == macos-arm64 ]]; then
-    ditto -x -k "$temp/$plugin_asset" "$temp/plugin"
-    ditto -x -k "$temp/$viewer_asset" "$temp/viewer"
-    viewer_source="$temp/viewer/ScoreTracker.app"
+    ditto -x -k "$temp/$asset" "$temp/files"
 else
-    unzip -q "$temp/$plugin_asset" -d "$temp/plugin"
-    unzip -q "$temp/$viewer_asset" -d "$temp/viewer"
-    viewer_source="$temp/viewer/ScoreTracker"
+    unzip -q "$temp/$asset" -d "$temp/files"
 fi
-plugin_source="$temp/plugin/scoretracker"
-[[ -f "$plugin_source/plugin.cfg" && -f "$plugin_source/$library" ]] || fail 'Invalid plugin archive layout.'
-[[ -x "$viewer_source/$viewer_entry" ]] || fail 'Invalid Viewer archive layout or executable permissions.'
+source="$temp/files/scoretracker"
+[[ -f "$source/plugin.cfg" && -f "$source/$library" ]] || fail 'Invalid archive layout.'
+[[ -x "$source/viewer/$viewer_entry" ]] || fail 'Invalid Viewer layout or executable permissions.'
 
-viewer_parent=$(dirname "$viewer")
-mkdir -p "$viewer_parent" "$prefs/plugins"
-lock_path="$viewer_parent/.scoretracker-install.lock"
+plugin="$prefs/plugins/scoretracker"
+mkdir -p "$prefs/plugins"
+lock_path="$prefs/plugins/.scoretracker-install.lock"
 mkdir "$lock_path" || fail "An installation may already be in progress. Check $lock_path."
 lock=$lock_path
 
 # Keep staged items and backups on the destination filesystem for atomic renames.
 stage_item() {
     local target=$1
+    mkdir -p "$2"
     stage=$(mktemp -d "$2/.scoretracker-install.XXXXXX")
     stages[count]=$stage
     targets[count]=$target
@@ -189,13 +182,30 @@ stage_item() {
     count=$((count + 1))
 }
 
-stage_item "$prefs/plugins/scoretracker" "$prefs/plugins"
-cp -R "$plugin_source" "$stage/new"
-stage_item "$viewer" "$viewer_parent"
+stage_item "$plugin" "$prefs/plugins"
 if [[ "$platform" == macos-arm64 ]]; then
-    ditto "$viewer_source" "$stage/new"
+    ditto "$source" "$stage/new"
 else
-    cp -R "$viewer_source" "$stage/new"
+    cp -R "$source" "$stage/new"
+fi
+
+# The plugins folder is hard to reach, so the Viewer gets a shortcut.
+if [[ "$platform" == macos-arm64 ]]; then
+    shortcut="$HOME/Applications/ScoreTracker.app"
+    stage_item "$shortcut" "$HOME/Applications"
+    ln -s "$plugin/viewer/ScoreTracker.app" "$stage/new"
+else
+    shortcut="${XDG_DATA_HOME:-$HOME/.local/share}/applications/scoretracker.desktop"
+    stage_item "$shortcut" "$(dirname "$shortcut")"
+    command=$(printf '%s' "$plugin/viewer/$viewer_entry" | sed 's/[\\"`$]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
+    printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=ScoreTracker' 'Comment=Your Visual Pinball X scores' \
+        "Exec=\"$command\"" "Icon=$plugin/viewer/icon.png" 'Categories=Game;' > "$stage/new"
+    # Up to version 1.1.0 the Viewer was here, and that version opens it here after updating.
+    old_viewer="$HOME/.local/opt/scoretracker-viewer"
+    if exists "$old_viewer"; then
+        stage_item "$old_viewer" "$HOME/.local/opt"
+        ln -s "$plugin/viewer" "$stage/new"
+    fi
 fi
 
 stage_item "$ini" "$(dirname "$ini")"
@@ -240,7 +250,11 @@ LC_ALL=C awk '
 for (( index=0; index<count; index++ )); do
     stage=${stages[index]}
     target=${targets[index]}
-    if [[ "$target" == "$ini" ]] && cmp -s "$ini" "$stage/new"; then
+    if [[ -L "$stage/new" ]]; then
+        if [[ -L "$target" && "$(readlink "$target")" == "$(readlink "$stage/new")" ]]; then
+            continue
+        fi
+    elif [[ -f "$stage/new" && ! -L "$target" ]] && cmp -s "$target" "$stage/new"; then
         continue
     fi
     if exists "$target"; then
@@ -251,11 +265,14 @@ for (( index=0; index<count; index++ )); do
 done
 committed=1
 
-printf 'Plugin: %s\nVPX INI: %s\nViewer: %s\n' "$prefs/plugins/scoretracker" "$ini" "$viewer"
+printf 'Plugin: %s\nVPX INI: %s\nViewer: %s\n' "$plugin" "$ini" "$shortcut"
 if [[ "$platform" == macos-arm64 ]]; then
-    printf 'Open the Viewer with: open %q\n' "$viewer"
+    printf 'Open the Viewer with: open %q\n' "$shortcut"
+    place="in the Applications folder of your home folder:
+$shortcut"
 else
-    printf 'Open the Viewer with: %q\n' "$viewer/$viewer_entry"
+    printf 'Open the Viewer with: %q\n' "$plugin/viewer/$viewer_entry"
+    place='in your applications menu: ScoreTracker'
 fi
 
 # Show where the Viewer is.
@@ -263,16 +280,15 @@ show_viewer() {
     local message
     message="ScoreTracker $version is installed.
 
-The Viewer, which shows your scores, is here:
-$viewer"
+The Viewer, which shows your scores, is $place"
     if [[ "$platform" == macos-arm64 ]]; then
         osascript -e 'on run argv
             display dialog (item 1 of argv) with title "ScoreTracker" buttons {"OK"} default button 1 with icon note
         end run' "$message"
     elif command -v zenity >/dev/null; then
-        zenity --info --no-markup --title ScoreTracker --text "$message/$viewer_entry"
+        zenity --info --no-markup --title ScoreTracker --text "$message"
     elif command -v kdialog >/dev/null; then
-        kdialog --title ScoreTracker --msgbox "$message/$viewer_entry"
+        kdialog --title ScoreTracker --msgbox "$message"
     fi
 }
 if [[ -z "${CI:-}${SSH_CONNECTION:-}" ]] \

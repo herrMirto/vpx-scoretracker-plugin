@@ -7,6 +7,11 @@ INSTALL
      Linux:   ~/.local/share/VPinballX/10.9/plugins
      Windows: %APPDATA%\VPinballX\10.9\plugins
 3. Open VPX and turn on ScoreTracker in Plugin Settings.
+4. To see your scores, open the Viewer, in this folder:
+     macOS:   viewer/ScoreTracker.app
+     Linux:   viewer/scoretracker-viewer (needs WebKitGTK 4.1)
+     Windows: viewer\ScoreTracker.exe
+   Close it before you replace or delete this folder.
 
 USE
 Play a game to the end. A short message confirms the score was saved, in a

@@ -20,8 +20,10 @@ The code is in `src/` (C++), the interface in `../companion/`. It uses
 
 ## Package
 
+The Viewer is released inside the plugin's folder, in one ZIP:
+
 ```sh
-python3 scripts/package-viewer.py --platform macos-arm64 --build-dir build/viewer
+python3 scripts/package.py --platform macos-arm64 --build-dir build/viewer
 ```
 
 Linux needs WebKitGTK 4.1; Windows needs the WebView2 Runtime (part of Windows 10
@@ -50,5 +52,5 @@ Set `SCORETRACKER_UPDATES` to a server with the paths `/releases/latest` and `/v
 To show the scores in a browser, for example on a cabinet (read-only):
 
 ```sh
-build/viewer/scoretracker-viewer/ScoreTracker/scoretracker-viewer --service --listen 0.0.0.0:8080 --tables-root /path/to/Tables
+build/viewer/scoretracker-viewer/scoretracker-viewer --service --listen 0.0.0.0:8080 --tables-root /path/to/Tables
 ```

@@ -10,7 +10,7 @@ import { createServer } from 'vite';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const stage = join(root, '../build/viewer/scoretracker-viewer');
 const viewer = process.env.SCORETRACKER_VIEWER ?? (process.platform === 'darwin' ? join(stage, 'ScoreTracker.app/Contents/MacOS/ScoreTracker')
-  : join(stage, 'ScoreTracker', process.platform === 'win32' ? 'ScoreTracker.exe' : 'scoretracker-viewer'));
+  : join(stage, process.platform === 'win32' ? 'ScoreTracker.exe' : 'scoretracker-viewer'));
 if (!existsSync(viewer)) { console.error(`Build the native Viewer first (bash viewer/build.sh) or set SCORETRACKER_VIEWER. Missing: ${viewer}`); process.exit(1); }
 const data = await mkdtemp(join(tmpdir(), 'scoretracker-dev-'));
 const backend = spawn(viewer, ['--no-open', '--data-dir', data], {cwd:root, stdio:'inherit'});

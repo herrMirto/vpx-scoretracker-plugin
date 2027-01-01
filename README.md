@@ -1,7 +1,7 @@
 # VPX ScoreTracker
 
 ScoreTracker is a Visual Pinball X plugin that saves the score of every game you
-finish. The ScoreTracker Viewer, an app that comes with it, shows them all in one window.
+finish. The ScoreTracker Viewer, an app inside the plugin's folder, shows them all in one window.
 
 Everything for players is at **[vpinscoretracker.com](https://vpinscoretracker.com)**:
 

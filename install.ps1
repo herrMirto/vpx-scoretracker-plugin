@@ -172,28 +172,19 @@ $committed = $false
 try {
     New-Item -ItemType Directory -Path $temp | Out-Null
     Write-Host "Downloading ScoreTracker $Version for $platform..."
-    $pluginZip = Get-VerifiedArchive "scoretracker-plugin-$Version-$platform.zip"
-    $viewerZip = Get-VerifiedArchive "scoretracker-viewer-$Version-$platform.zip"
-    $pluginExtract = Join-Path $temp 'plugin'
-    $viewerExtract = Join-Path $temp 'viewer'
-    Expand-Archive -LiteralPath $pluginZip -DestinationPath $pluginExtract
-    Expand-Archive -LiteralPath $viewerZip -DestinationPath $viewerExtract
-    $pluginSource = Join-Path $pluginExtract 'scoretracker'
-    $viewerSource = Join-Path $viewerExtract 'ScoreTracker'
-    if (!(Test-Path -LiteralPath (Join-Path $pluginSource 'plugin.cfg') -PathType Leaf) -or
-        !(Test-Path -LiteralPath (Join-Path $pluginSource 'plugin-scoretracker64.dll') -PathType Leaf)) {
-        throw 'Invalid plugin archive layout.'
-    }
-    if (!(Test-Path -LiteralPath (Join-Path $viewerSource 'ScoreTracker.exe') -PathType Leaf)) {
-        throw 'Invalid Viewer archive layout.'
+    $archive = Get-VerifiedArchive "scoretracker-$Version-$platform.zip"
+    $extract = Join-Path $temp 'files'
+    Expand-Archive -LiteralPath $archive -DestinationPath $extract
+    $source = Join-Path $extract 'scoretracker'
+    foreach ($file in 'plugin.cfg', 'plugin-scoretracker64.dll', 'viewer\ScoreTracker.exe') {
+        if (!(Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) {
+            throw "Invalid archive layout: $file is missing."
+        }
     }
 
     $plugins = Join-Path $VpxPrefs 'plugins'
-    $viewerParent = Join-Path $env:LOCALAPPDATA 'Programs'
-    $viewer = Join-Path $viewerParent 'ScoreTracker'
     [IO.Directory]::CreateDirectory($plugins) | Out-Null
-    [IO.Directory]::CreateDirectory($viewerParent) | Out-Null
-    $lockPath = Join-Path $viewerParent '.scoretracker-install.lock'
+    $lockPath = Join-Path $plugins '.scoretracker-install.lock'
     try {
         New-Item -ItemType Directory -Path $lockPath | Out-Null
     } catch {
@@ -204,9 +195,30 @@ try {
     # Keep staged items and backups on the destination filesystem for atomic renames.
     $plugin = Join-Path $plugins 'scoretracker'
     $change = Add-StagedItem $plugin $plugins
-    Copy-Item -LiteralPath $pluginSource -Destination $change.New -Recurse
-    $change = Add-StagedItem $viewer $viewerParent
-    Copy-Item -LiteralPath $viewerSource -Destination $change.New -Recurse
+    Copy-Item -LiteralPath $source -Destination $change.New -Recurse
+
+    # The plugins folder is hard to reach, so the Viewer gets a shortcut in the Start menu.
+    $viewerExe = Join-Path $plugin 'viewer\ScoreTracker.exe'
+    $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
+    [IO.Directory]::CreateDirectory($startMenu) | Out-Null
+    $shortcutFile = Join-Path $startMenu 'ScoreTracker.lnk'
+    if (!(Test-Path -LiteralPath $shortcutFile) -or
+        (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutFile).TargetPath -ne $viewerExe) {
+        $newShortcut = Join-Path $temp 'ScoreTracker.lnk'
+        $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($newShortcut)
+        $shortcut.TargetPath = $viewerExe
+        $shortcut.WorkingDirectory = $env:USERPROFILE
+        $shortcut.Save()
+        $change = Add-StagedItem $shortcutFile $startMenu
+        Copy-Item -LiteralPath $newShortcut -Destination $change.New
+    }
+
+    # Up to version 1.1.0 the Viewer was here.
+    $programs = Join-Path $env:LOCALAPPDATA 'Programs'
+    $oldViewer = Join-Path $programs 'ScoreTracker'
+    if (Test-Path -LiteralPath (Join-Path $oldViewer 'ScoreTracker.exe') -PathType Leaf) {
+        Add-StagedItem $oldViewer $programs | Out-Null
+    }
 
     # Preserve the original bytes, including a possible UTF-8 BOM and non-ASCII settings.
     $encoding = [Text.Encoding]::GetEncoding(28591)
@@ -229,15 +241,19 @@ try {
         if (Test-Path -LiteralPath $change.Target) {
             Move-Installed $change.Target $change.Previous
         }
-        $change.Installing = $true
-        Move-Installed $change.New $change.Target
+        if (Test-Path -LiteralPath $change.New) {
+            $change.Installing = $true
+            Move-Installed $change.New $change.Target
+        }
     }
     $committed = $true
+    if ($env:ST_VIEWER) {
+        $env:ST_VIEWER = $viewerExe # What version 1.1.0 opens after updating.
+    }
 
     Write-Host "Plugin: $plugin"
     Write-Host "VPX INI: $VpxIni"
-    $viewerExe = Join-Path $viewer 'ScoreTracker.exe'
-    Write-Host "Viewer: $viewer"
+    Write-Host "Viewer: $viewerExe"
     Write-Host "Open the Viewer with: & '$($viewerExe.Replace("'", "''"))'"
 } finally {
     for ($index = $changes.Count - 1; $index -ge 0; $index--) {
@@ -266,7 +282,7 @@ try {
 
 # Show where the Viewer is.
 if ([Environment]::UserInteractive -and !$env:CI) {
-    $message = "ScoreTracker $Version is installed.`n`nThe Viewer, which shows your scores, is here:`n$viewerExe"
+    $message = "ScoreTracker $Version is installed.`n`nThe Viewer, which shows your scores, is in the Start menu: ScoreTracker"
     try {
         # 0x10040: OK button, information icon, in front of other windows.
         (New-Object -ComObject WScript.Shell).Popup($message, 0, 'ScoreTracker', 0x10040) | Out-Null

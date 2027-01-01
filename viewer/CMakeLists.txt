@@ -59,14 +59,13 @@ else()
    target_link_libraries(ScoreTrackerViewer PRIVATE PkgConfig::WEBKIT ${CMAKE_DL_LIBS})
 endif()
 
-# Portable layout expected by install.sh/install.ps1 and scripts/package-viewer.py:
-# scoretracker-viewer/ScoreTracker.app (macOS) or scoretracker-viewer/ScoreTracker/<executable>.
+# scripts/package.py puts this folder in the plugin's, as viewer/: ScoreTracker.app on macOS, else the executable.
 set(VIEWER_STAGE "${CMAKE_BINARY_DIR}/scoretracker-viewer")
 if(APPLE)
    set(VIEWER_APP "${VIEWER_STAGE}/ScoreTracker.app")
    set(VIEWER_LICENSES "${VIEWER_APP}/Contents/Resources/licenses")
 else()
-   set(VIEWER_APP "${VIEWER_STAGE}/ScoreTracker")
+   set(VIEWER_APP "${VIEWER_STAGE}")
    set(VIEWER_LICENSES "${VIEWER_APP}/licenses")
 endif()
 add_custom_command(TARGET ScoreTrackerViewer POST_BUILD
@@ -77,8 +76,12 @@ if(APPLE)
       COMMAND "${CMAKE_COMMAND}" -E copy_directory "$<TARGET_BUNDLE_DIR:ScoreTrackerViewer>" "${VIEWER_APP}")
 else()
    add_custom_command(TARGET ScoreTrackerViewer POST_BUILD
-      COMMAND "${CMAKE_COMMAND}" -E make_directory "${VIEWER_APP}"
       COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:ScoreTrackerViewer>" "${VIEWER_APP}/")
+endif()
+if(UNIX AND NOT APPLE)
+   # For the applications menu.
+   add_custom_command(TARGET ScoreTrackerViewer POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/icons/icon.png" "${VIEWER_STAGE}/")
 endif()
 add_custom_command(TARGET ScoreTrackerViewer POST_BUILD
    COMMAND "${CMAKE_COMMAND}" -E make_directory "${VIEWER_LICENSES}"

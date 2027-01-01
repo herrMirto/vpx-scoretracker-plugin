@@ -1,6 +1,7 @@
 import { backend, request, post, cancelScan, scanScores, type Configuration } from "./api";
 import packageMetadata from "../package.json";
 import { normalizeTableIdentity, selectVPinPlayItem, type LookupAttempt, type VPinPlayItem } from "./media-match.ts";
+import icon from "./icon.png?inline";
 import "./styles.css";
 import type { CompetitionAnswer, GameRecord, NvramDocument, OnlineState, ScanSnapshot, UpdateState } from "./types";
 
@@ -208,13 +209,13 @@ function render(): void {
 function renderTopbar(root: string, inDetail: boolean): string {
   return `<header class="topbar">
     <button class="brand brand-button" id="home" type="button" aria-label="ScoreTracker home">
-      <span class="brand-stripe" aria-hidden="true"></span><span class="brand-copy"><span class="brand-title"><strong>VPX ScoreTracker Viewer</strong><span class="viewer-version">v${esc(VIEWER_VERSION)}</span></span><small>Local scores</small></span>
+      <img src="${icon}" width="48" height="48" alt=""><strong>VPX ScoreTracker</strong><span class="viewer-version">v${esc(VIEWER_VERSION)}</span>
     </button>
     <nav class="actions" aria-label="Application actions">
       ${inDetail ? `<button id="back" class="button secondary" type="button">← All tables</button>` : ""}
       ${webConfigurable ? `<button id="show-folders" class="button secondary" type="button">Folders</button>` : ""}
       ${root ? `<button id="refresh" class="button primary" type="button" ${busy ? "disabled" : ""}>${busy ? "Scanning…" : "Refresh scores"}</button>` : ""}
-      ${desktopMode ? `<button id="quit-native" class="button danger" type="button">Quit ScoreTracker</button>` : ""}
+      ${desktopMode ? `<button id="quit-native" class="button secondary" type="button">Quit ScoreTracker</button>` : ""}
     </nav>
   </header>`;
 }
@@ -259,7 +260,7 @@ function onlineStatus(): string {
 
 function renderOnlineSync(): string {
   if (!online.available) return "";
-  return `<section class="online-sync" aria-label="Online Sync">
+  return `<section class="panel online-sync" aria-label="Online Sync">
     <button id="online-toggle" class="switch" type="button" role="switch" aria-checked="${online.enabled}" aria-labelledby="online-title" ${busy || syncing ? "disabled" : ""}><span></span></button>
     <div class="online-copy"><strong id="online-title">Online Sync</strong><span id="online-status" role="status">${esc(onlineStatus())}</span></div>
     <button id="competition-toggle" class="switch" type="button" role="switch" aria-checked="${online.enabled && online.competition}" aria-labelledby="competition-title" ${busy || syncing || !online.enabled ? "disabled" : ""}><span></span></button>
@@ -307,14 +308,12 @@ function renderOverview(tableList: TableHistory[]): string {
   const totalTime = games.reduce((sum, game) => sum + (game.gameDuration ?? 0), 0);
   const recent = tableList[0];
   const best = recent?.entries.find(entry => entry.score === recent.best);
-  return `${renderOnlineSync()}<div class="heading"><div><div class="overline">Local scores</div><h1>Tables</h1></div>
+  return `${renderOnlineSync()}<div class="heading"><h1>Scores</h1>
     <div class="heading-meta"><div><strong>${number(tableList.length)}</strong><small>Played tables</small></div><div><strong>${number(games.length)}</strong><small>Completed games</small></div><div><strong>${duration(totalTime)}</strong><small>Time played</small></div></div></div>
-    ${recent && best ? `<section class="highlights" aria-label="Collection highlights">
-      <article class="feature"><div class="feature-art"><div class="orbit"></div>${renderWheel(recent, "feature-wheel")}</div>
-        <div class="feature-copy"><div class="overline">Last played · ${esc(date(recent.latest.date, false))}</div><h2>${esc(displayName(recent))}</h2><p>${renderMediaMeta(recent)}${recent.games.length} completed games</p><a class="feature-link" href="#/table/${encodeURIComponent(recent.rom)}">View details <b aria-hidden="true">↗</b></a></div></article>
-      <article class="session-card"><div class="session-title"><div class="overline">Personal best</div><div class="session-indicator">Local history</div></div><div class="session-score">${number(recent.best)}</div><div class="session-name">${esc(displayName(recent))} <span class="pill">Player ${best.player}</span></div><div class="session-bottom"><div><small>Latest score</small><strong>${number(recent.latest.score)}</strong></div><div><small>Recorded on</small><strong>${esc(fullDate(best.date))}</strong></div></div></article>
-    </section>
-    <div class="section-heading"><h2>The collection <span class="count" id="result-count">${visibleTables(tableList).length} tables</span></h2><div class="library-tools"><label class="search-box"><span class="search-icon" aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a table or ROM…" aria-label="Find a table or ROM" value="${esc(tableSearch)}"></label><select class="sort" id="sort" aria-label="Sort tables"><option value="recent" ${tableSort === "recent" ? "selected" : ""}>Recently played</option><option value="name" ${tableSort === "name" ? "selected" : ""}>Name · A to Z</option><option value="games" ${tableSort === "games" ? "selected" : ""}>Most played</option></select></div></div>
+    ${recent && best ? `<section class="banner" aria-label="Last played">${renderWheel(recent, "banner-wheel")}
+      <div class="banner-copy"><h2>${esc(displayName(recent))}</h2>${renderMediaMeta(recent)}<p>Last played ${esc(date(recent.latest.date, false))} · ${gameCount(recent.games.length)}</p><a class="button" href="#/table/${encodeURIComponent(recent.rom)}">View details</a></div>
+      <div class="banner-scores"><small>Latest score</small><strong>${number(recent.latest.score)}</strong><small>Personal best</small><b>${number(recent.best)}</b><span>Player ${best.player} · ${esc(fullDate(best.date))}</span></div></section>
+    <div class="section-heading"><h2>Tables <span class="count" id="result-count">${visibleTables(tableList).length}</span></h2><div class="library-tools"><label class="search-box"><span class="search-icon" aria-hidden="true">⌕</span><input id="search" type="search" placeholder="Find a table or ROM…" aria-label="Find a table or ROM" value="${esc(tableSearch)}"></label><select class="sort" id="sort" aria-label="Sort tables"><option value="recent" ${tableSort === "recent" ? "selected" : ""}>Recently played</option><option value="name" ${tableSort === "name" ? "selected" : ""}>Name · A to Z</option><option value="games" ${tableSort === "games" ? "selected" : ""}>Most played</option></select></div></div>
     <section class="library" id="library" aria-label="Played tables">${renderLibrary(tableList)}</section>` : renderEmptyHistory()}`;
 }
 
@@ -323,8 +322,8 @@ function renderTableCard(table: TableHistory): string {
   const points = sparklinePoints(recent.map(entry => entry.score), 90, 22, 3);
   const coordinate = points.split(" ")[0]?.split(",") ?? ["45", "11"];
   return `<a class="table-tile" href="#/table/${encodeURIComponent(table.rom)}" aria-label="View ${esc(displayName(table))} details">
-    ${renderWheel(table, "thumb")}<div class="table-copy"><h3>${esc(displayName(table))}</h3>${renderMediaMeta(table)}<div class="tile-meta"><span>${table.games.length} ${table.games.length === 1 ? "game" : "games"}</span><span class="meta-dot" aria-hidden="true"></span><span>Last played ${esc(date(table.latest.date, false))}</span></div></div>
-    <div class="tile-best"><small>Personal best</small><strong>${number(table.best)}</strong><svg class="tile-spark" viewBox="0 0 90 22" role="img" aria-label="${recent.length} recent recorded scores">${recent.length > 1 ? `<polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>` : `<circle cx="${coordinate[0]}" cy="${coordinate[1]}" r="2.7" fill="currentColor"/>`}</svg></div></a>`;
+    ${renderWheel(table, "thumb")}<div class="tile-body"><div class="table-copy"><h3>${esc(displayName(table))}</h3>${renderMediaMeta(table)}<span class="table-meta">${gameCount(table.games.length)} · Last played ${esc(date(table.latest.date, false))}</span></div>
+    <div class="tile-best"><small>Personal best</small><strong>${number(table.best)}</strong><svg class="tile-spark" viewBox="0 0 90 22" role="img" aria-label="${recent.length} recent recorded scores">${recent.length > 1 ? `<polyline points="${points}" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>` : `<circle cx="${coordinate[0]}" cy="${coordinate[1]}" r="2.7" fill="currentColor"/>`}</svg></div></div></a>`;
 }
 
 function renderWheel(table: TableHistory, className: string): string {
@@ -537,13 +536,13 @@ function renderTableDetail(table: TableHistory): string {
   const gap = firstPlace ? Math.max(0, firstPlace.score - table.best) : null;
   const best = table.entries.find(entry => entry.score === table.best)!;
   return `<nav class="breadcrumb" aria-label="Breadcrumb"><a href="#/">Tables</a><span aria-hidden="true">/</span><span>${esc(displayName(table))}</span></nav>
-    <div class="detail-layout"><aside class="identity">${renderWheel(table, "identity-art")}<h1>${esc(displayName(table))}</h1>${renderMediaMeta(table)}<p class="rom">${table.games.some(game => game.rom) ? esc(table.rom) : "Scripted table"}</p>
+    <div class="detail-layout"><aside class="panel identity">${renderWheel(table, "identity-art")}<div class="title"><h1>${esc(displayName(table))}</h1>${renderMediaMeta(table)}<p class="rom">${table.games.some(game => game.rom) ? esc(table.rom) : "Scripted table"}</p></div>
       <div class="identity-stats"><div><span>Completed games</span><strong>${table.games.length}</strong></div><div><span>Time played</span><strong>${duration(table.totalTime)}</strong></div><div><span>First recorded</span><strong>${esc(fullDate(table.entries[0].date))}</strong></div></div>
-      <div class="best-block"><div class="overline">Personal best</div><strong>${number(table.best)}</strong><small>Player ${best.player} · ${esc(fullDate(best.date))}</small></div></aside>
-    <section class="detail-main ${detailTab === "history" ? "history-only" : ""}" aria-label="Table performance"><div class="detail-top"><div class="tabs" role="tablist" aria-label="Table views"><button role="tab" aria-selected="${detailTab === "overview"}" class="tab ${detailTab === "overview" ? "active" : ""}" data-tab="overview">Overview</button><button role="tab" aria-selected="${detailTab === "history"}" class="tab ${detailTab === "history" ? "active" : ""}" data-tab="history">Game history <span class="count">${table.games.length}</span></button></div></div>
-      <div class="detail-kpis"><div class="last"><small>Latest score</small><strong>${number(table.latest.score)}</strong><p>${esc(date(table.latest.date))} · Player ${table.latest.player}</p></div><div><small>Average score</small><strong>${number(table.average)}</strong><p>Across ${table.entries.length} player scores</p></div><div><small>Percentage remaining to first place</small><strong>${gap === null || !firstPlace ? "—" : gap === 0 ? "Reached" : `${Math.round(gap / firstPlace.score * 100)}%`}</strong><p>${gap === null ? "No mapped first-place score" : gap === 0 ? "Personal best ≥ machine #1" : `${number(gap)} points to go`}</p></div></div>
-      <section class="chart-block"><div class="panel-title"><div><h2>Score history</h2><p>Scores by date · ${table.entries.length} recorded ${table.entries.length === 1 ? "score" : "scores"}</p></div><div class="segments" role="group" aria-label="Chart range"><button data-range="all" class="${chartRange === "all" ? "active" : ""}" aria-pressed="${chartRange === "all"}">All scores</button><button data-range="5" class="${chartRange === "5" ? "active" : ""}" aria-pressed="${chartRange === "5"}">Last 5</button></div></div><div class="chart-wrap" id="chart">${renderProgressChart(table)}</div></section>
-      <div class="lower-grid"><section class="history-block"><div class="block-head"><h2>Game history</h2><span>${table.games.length} ${table.games.length === 1 ? "game" : "games"} · ${table.entries.length} ${table.entries.length === 1 ? "score" : "scores"}</span></div>${renderScoreHistory(table.entries)}</section>${renderChartLeaderboard(table, targets)}</div>
+      <div class="best-block"><small>Personal best</small><strong>${number(table.best)}</strong><small>Player ${best.player} · ${esc(fullDate(best.date))}</small></div></aside>
+    <section class="detail-main ${detailTab === "history" ? "history-only" : ""}" aria-label="Table performance"><div class="detail-top"><div class="segments" role="tablist" aria-label="Table views"><button role="tab" aria-selected="${detailTab === "overview"}" class="${detailTab === "overview" ? "active" : ""}" data-tab="overview">Overview</button><button role="tab" aria-selected="${detailTab === "history"}" class="${detailTab === "history" ? "active" : ""}" data-tab="history">Game history <span class="count">${table.games.length}</span></button></div></div>
+      <div class="panel detail-kpis"><div class="last"><small>Latest score</small><strong>${number(table.latest.score)}</strong><p>${esc(date(table.latest.date))} · Player ${table.latest.player}</p></div><div><small>Average score</small><strong>${number(table.average)}</strong><p>Across ${table.entries.length} player scores</p></div><div><small>Percentage remaining to first place</small><strong>${gap === null || !firstPlace ? "—" : gap === 0 ? "Reached" : `${Math.round(gap / firstPlace.score * 100)}%`}</strong><p>${gap === null ? "No mapped first-place score" : gap === 0 ? "Personal best ≥ machine #1" : `${number(gap)} points to go`}</p></div></div>
+      <section class="panel chart-block"><div class="panel-title"><div><h2>Score history</h2><p>Scores by date · ${table.entries.length} recorded ${table.entries.length === 1 ? "score" : "scores"}</p></div><div class="segments" role="group" aria-label="Chart range"><button data-range="all" class="${chartRange === "all" ? "active" : ""}" aria-pressed="${chartRange === "all"}">All scores</button><button data-range="5" class="${chartRange === "5" ? "active" : ""}" aria-pressed="${chartRange === "5"}">Last 5</button></div></div><div class="chart-wrap" id="chart">${renderProgressChart(table)}</div></section>
+      <div class="lower-grid"><section class="panel history-block"><div class="block-head"><h2>Game history</h2><span>${table.games.length} ${table.games.length === 1 ? "game" : "games"} · ${table.entries.length} ${table.entries.length === 1 ? "score" : "scores"}</span></div>${renderScoreHistory(table.entries)}</section>${renderChartLeaderboard(table, targets)}</div>
     </section></div>`;
 }
 
@@ -612,7 +611,7 @@ function renderProgressChart(table: TableHistory): string {
 function renderChartLeaderboard(table: TableHistory, targets: ChartTarget[]): string {
   const machine = targets.filter(target => target.rank > 0);
   const status = nvramBusy ? "Reading machine scores…" : "No machine high scores available.";
-  return `<aside class="leaderboard" aria-label="Table high scores"><div class="block-head"><h2>Table high scores</h2><span>NVRAM</span></div>
+  return `<aside class="panel leaderboard" aria-label="Table high scores"><div class="block-head"><h2>Table high scores</h2><span>NVRAM</span></div>
     ${machine.length ? machine.map(target => `<div class="rank-row ${target.champion ? "champion" : ""}"><span class="rank-no">${esc(target.label)}</span><div class="rank-body"><div><span>${esc(target.name)}</span><span class="initials">${esc(target.initials)}</span></div><strong>${number(target.score)}</strong></div></div>`).join("") : `<div class="machine-empty">${esc(status)}${nvramError ? `<details><summary>Details</summary>${esc(nvramError)}</details>` : ""}</div>`}
     <div class="rank-row you"><span class="rank-no">↳</span><div class="rank-body"><div><span>Your personal best</span><span>YOU</span></div><strong>${number(table.best)}</strong></div></div><div class="rank-foot">Machine scores are a read-only reference.</div></aside>`;
 }
@@ -620,11 +619,11 @@ function renderChartLeaderboard(table: TableHistory, targets: ChartTarget[]): st
 function renderScoreHistory(entries: ScoreEntry[]): string {
   const best = Math.max(...entries.map(entry => entry.score));
   const bestIndex = entries.findIndex(entry => entry.score === best);
-  return `<div class="history-scroll"><table class="history-table"><thead><tr><th>Played</th><th>Player</th><th class="score">Final score</th><th>Duration</th>${online.available ? "<th>Online</th>" : ""}${readOnly ? "" : '<th><span class="sr-only">Actions</span></th>'}</tr></thead><tbody>${entries.map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => `<tr data-game="${index}" tabindex="0" aria-label="Select ${esc(date(entry.date))}, player ${entry.player}, ${number(entry.score)} points" class="${selectedScoreIndex === index ? "selected" : ""}"><td>${esc(fullDate(entry.date))}<small>${esc(time(entry.date))}</small></td><td>P${entry.player}${index === bestIndex ? ' <span class="pill">PB</span>' : ""}</td><td class="score">${number(entry.score)}</td><td>${duration(entry.duration)}</td>${online.available ? `<td>${renderSyncCell(entry.game)}</td>` : ""}${readOnly ? "" : `<td><button class="score-remove" type="button" data-source="${esc(entry.game.source)}" data-index="${entry.game.sourceIndex}" data-score-id="${esc(entry.game.scoreId ?? "")}" aria-label="Remove this game from history">Remove</button></td>`}</tr>`).join("")}</tbody></table></div>`;
+  return `<div class="history-scroll"><table class="history-table"><thead><tr><th>Played</th><th>Player</th><th class="score">Final score</th><th>Duration</th>${online.available ? "<th>Online</th>" : ""}${readOnly ? "" : '<th><span class="sr-only">Actions</span></th>'}</tr></thead><tbody>${entries.map((entry, index) => ({entry, index})).reverse().map(({entry, index}) => `<tr data-game="${index}" tabindex="0" aria-label="Select ${esc(date(entry.date))}, player ${entry.player}, ${number(entry.score)} points" class="${selectedScoreIndex === index ? "selected" : ""}"><td>${esc(fullDate(entry.date))}<small>${esc(time(entry.date))}</small></td><td>P${entry.player}${index === bestIndex ? ' <span class="pill">PB</span>' : ""}</td><td class="score">${number(entry.score)}</td><td>${duration(entry.duration)}</td>${online.available ? `<td>${renderSyncCell(entry.game)}</td>` : ""}${readOnly ? "" : `<td><button class="button light score-remove" type="button" data-source="${esc(entry.game.source)}" data-index="${entry.game.sourceIndex}" data-score-id="${esc(entry.game.scoreId ?? "")}" aria-label="Remove this game from history">Remove</button></td>`}</tr>`).join("")}</tbody></table></div>`;
 }
 
 function renderSetup(root: string): string {
-  return `<section class="hero setup-hero"><p class="eyebrow">Local score history</p><h1>Tables folder</h1><p>Choose your tables folder to explore your history and machine leaderboards.</p></section>
+  return `<section class="hero setup-hero"><h1>Tables folder</h1><p>Choose your tables folder to explore your history and machine leaderboards.</p></section>
     <section class="panel setup-panel">${webConfigLoaded ? webConfigurable ? renderWebFolders(root) : "<p>The dashboard folders are configured by its server.</p>" : '<p>Connecting to your Viewer…</p><button id="retry-connection" class="button primary">Retry connection</button>'}</section>`;
 }
 function renderWebFolders(root: string): string {
@@ -688,7 +687,7 @@ function updateLibrary(): void {
   const list = tables();
   library.innerHTML = renderLibrary(list);
   const count = document.querySelector("#result-count");
-  if (count) count.textContent = `${visibleTables(list).length} tables`;
+  if (count) count.textContent = String(visibleTables(list).length);
   wireArtwork(library);
 }
 

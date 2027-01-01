@@ -84,15 +84,13 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             macOS) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker.app/Contents/MacOS/ScoreTracker" ;;
-            Windows) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/ScoreTracker.exe" ;;
-            *) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker/scoretracker-viewer" ;;
+            Windows) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/ScoreTracker.exe" ;;
+            *) export SCORETRACKER_VIEWER="$PWD/build/scoretracker-viewer/scoretracker-viewer" ;;
           esac
           npm --prefix companion run test:integration
-      - name: Create portable ZIPs
+      - name: Create the ZIP
         shell: bash
-        run: |
-          python3 scripts/package-plugin.py --platform ${{ matrix.platform }}
-          python3 scripts/package-viewer.py --platform ${{ matrix.platform }}
+        run: python3 scripts/package.py --platform ${{ matrix.platform }}
       - name: Test the installer
         shell: bash
         timeout-minutes: 5
