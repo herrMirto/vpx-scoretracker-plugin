@@ -20,6 +20,12 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 namespace ScoreTracker { void LPILog(const char*, int, unsigned, const char*, ...) {} }
 using namespace ScoreTracker;
 namespace fs = std::filesystem;
@@ -253,13 +259,29 @@ static void Hashes(const fs::path& root) {
    Write(fallback / "test.zip", "fallback");
    Write(configured / "roms" / "test.zip", "custom");
    Write(local / "TEST.ZIP", "abc");
-   assert(FindRomArchive(table, "test", ini, fallback).filename() == "TEST.ZIP");
+   assert(FindRomArchive(table, "test", ini, {fallback}).filename() == "TEST.ZIP");
    fs::remove(local / "TEST.ZIP");
-   assert(FindRomArchive(table, "test", ini, fallback) == configured / "roms" / "test.zip");
+   assert(FindRomArchive(table, "test", ini, {fallback}) == configured / "roms" / "test.zip");
    fs::remove(configured / "roms" / "test.zip");
-   assert(FindRomArchive(table, "test", ini, fallback) == fallback / "test.zip");
-   assert(FindRomArchive(table, "../test", ini, fallback).empty());
-   assert(FindRomArchive(table, "missing", ini, fallback).empty());
+   assert(FindRomArchive(table, "test", ini, {fallback}) == fallback / "test.zip");
+   assert(FindRomArchive(table, "test", ini, {root / "missing", configured, fallback}) == fallback / "test.zip");
+#ifdef _WIN32
+   // Visual PinMAME's settings, in a registry key that only this test sees.
+   HKEY user, settings;
+   assert(RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\ScoreTrackerTest", 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &user, nullptr) == ERROR_SUCCESS);
+   assert(RegOverridePredefKey(HKEY_CURRENT_USER, user) == ERROR_SUCCESS);
+   assert(RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Freeware\\Visual PinMame\\globals", 0, nullptr, 0, KEY_ALL_ACCESS, nullptr, &settings, nullptr) == ERROR_SUCCESS);
+   const auto folders = (root / "missing").wstring() + L";;" + fallback.wstring() + L";";
+   assert(RegSetValueExW(settings, L"rompath", 0, REG_SZ, reinterpret_cast<const BYTE*>(folders.c_str()), DWORD((folders.size() + 1) * sizeof(wchar_t))) == ERROR_SUCCESS);
+   assert((VisualPinMameRomFolders() == std::vector<fs::path>{root / "missing", fallback}));
+   assert(FindRomArchive(table, "test", ini, VisualPinMameRomFolders()) == fallback / "test.zip");
+   RegCloseKey(settings);
+   RegOverridePredefKey(HKEY_CURRENT_USER, nullptr);
+   RegCloseKey(user);
+   RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\ScoreTrackerTest");
+#endif
+   assert(FindRomArchive(table, "../test", ini, {fallback}).empty());
+   assert(FindRomArchive(table, "missing", ini, {fallback}).empty());
 
    // A ZIP with "a.bin" ("hello"), a folder and an empty file.
    const auto entry = [](std::string_view crc, char size, std::string_view name) {

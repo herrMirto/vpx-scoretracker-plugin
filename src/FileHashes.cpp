@@ -8,6 +8,13 @@
 #include <cstdint>
 #include <fstream>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace ScoreTracker {
 namespace fs = std::filesystem;
 namespace {
@@ -63,6 +70,16 @@ ArchiveMatch FindArchive(const fs::path& folder, const std::string& file) {
    }
    return error ? ArchiveMatch{} : match;
 }
+
+#ifdef _WIN32
+std::wstring RegistryText(HKEY root, const wchar_t* key, const wchar_t* name, DWORD view = 0) {
+   std::wstring value(4096, L'\0');
+   DWORD size = DWORD(value.size() * sizeof(wchar_t));
+   if (RegGetValueW(root, key, name, RRF_RT_REG_SZ | view, nullptr, value.data(), &size) != ERROR_SUCCESS) return {};
+   value.resize(wcslen(value.c_str()));
+   return value;
+}
+#endif
 }
 
 std::string Sha256File(const fs::path& path) {
@@ -123,7 +140,7 @@ std::vector<std::string> ZipCodes(const fs::path& path) {
 }
 
 fs::path FindRomArchive(const fs::path& table, std::string_view rom,
-   const fs::path& ini, const fs::path& defaultRomFolder) {
+   const fs::path& ini, const std::vector<fs::path>& defaultRomFolders) {
    if (rom.empty() || rom.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string_view::npos)
       return {};
 
@@ -133,6 +150,30 @@ fs::path FindRomArchive(const fs::path& table, std::string_view rom,
    if (match.ambiguous || !match.path.empty()) return match.path;
    match = FindArchive(ConfiguredRomFolder(ini), name);
    if (match.ambiguous || !match.path.empty()) return match.path;
-   return FindArchive(defaultRomFolder, name).path;
+   for (const auto& folder : defaultRomFolders) {
+      match = FindArchive(folder, name);
+      if (match.ambiguous || !match.path.empty()) return match.path;
+   }
+   return {};
 }
+
+#ifdef _WIN32
+std::vector<fs::path> VisualPinMameRomFolders() {
+   std::vector<fs::path> folders;
+   // Several folders can be given, separated by ';'.
+   const auto configured = RegistryText(HKEY_CURRENT_USER, L"Software\\Freeware\\Visual PinMame\\globals", L"rompath");
+   for (size_t start = 0; start < configured.size();) {
+      const auto end = std::min(configured.find(L';', start), configured.size());
+      if (end > start) folders.emplace_back(configured.substr(start, end - start));
+      start = end + 1;
+   }
+   if (!folders.empty()) return folders;
+   for (const DWORD view : {RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY}) {
+      const fs::path library = RegistryText(HKEY_CLASSES_ROOT, L"CLSID\\{F389C8B7-144F-4C63-A2E3-246D168F9D39}\\InprocServer32", nullptr, view);
+      std::error_code error;
+      if (!library.empty() && fs::is_regular_file(library, error)) return {library.parent_path() / "roms"};
+   }
+   return {};
+}
+#endif
 }

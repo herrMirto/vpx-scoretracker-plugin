@@ -47,7 +47,8 @@ static HashJob vpxHash;
 static std::map<std::string, HashJob> romHashes;
 // Asked when the table opens and at each new game, so that a game never waits for it.
 static std::shared_future<std::vector<Competition>> competitions;
-static std::filesystem::path activeIni, defaultRomFolder;
+static std::filesystem::path activeIni;
+static std::vector<std::filesystem::path> defaultRomFolders;
 static NotificationOverlay scoreSavedOverlay;
 static std::deque<std::string> pendingNotices;
 static std::set<std::string> announcedNotices, receivedResults;
@@ -95,7 +96,7 @@ static std::string HashValue(const HashJob& job) {
 }
 static void PrepareRomHash(const std::string& rom) {
    if (!tableActive || rom.empty() || romHashes.contains(rom)) return;
-   romHashes.emplace(rom, StartHash([table = Utf8Path(TablePath()), rom, ini = activeIni, fallback = defaultRomFolder] {
+   romHashes.emplace(rom, StartHash([table = Utf8Path(TablePath()), rom, ini = activeIni, fallback = defaultRomFolders] {
       return Sha256File(FindRomArchive(table, rom, ini, fallback));
    }));
 }
@@ -113,11 +114,12 @@ static void PrepareTableHashes(const std::filesystem::path& table) {
          activeIni = app / "VPinballX.ini";
    }
 #ifdef _WIN32
-   const auto userHome = PluginStrings::PathFromNative(std::getenv("USERPROFILE"));
+   defaultRomFolders = VisualPinMameRomFolders();
 #else
    const auto userHome = PluginStrings::PathFromNative(std::getenv("HOME"));
+   defaultRomFolders.clear();
+   if (!userHome.empty()) defaultRomFolders.push_back(userHome / ".pinmame" / "roms");
 #endif
-   defaultRomFolder = userHome.empty() ? std::filesystem::path{} : userHome / ".pinmame" / "roms";
    vpxHash = StartHash([table] { return Sha256File(table); });
    for (const auto& [endpoint, machine] : machines) PrepareRomHash(machine.game.substr(9));
 }
@@ -217,7 +219,7 @@ static void FinishSave(bool wait) {
    ReportSave(runningSave.get());
 }
 static void EnterCompetition(const CompletedGameRecord& record, const std::shared_future<std::vector<Competition>>& active,
-   const std::filesystem::path& ini, const std::filesystem::path& fallback) {
+   const std::filesystem::path& ini, const std::vector<std::filesystem::path>& fallback) {
    if (!active.valid()) return;
    const auto& found = active.get();
    const auto competition = std::find_if(found.begin(), found.end(), [&](const Competition& entry) {
@@ -239,7 +241,7 @@ static auto SaveWork(CompletedGameRecord record) {
       PrepareRomHash(record.rom);
       if (const auto job = romHashes.find(record.rom); job != romHashes.end()) romHash = job->second;
    }
-   return [record = std::move(record), tableHash = vpxHash, romHash, active = competitions, ini = activeIni, fallback = defaultRomFolder]() mutable {
+   return [record = std::move(record), tableHash = vpxHash, romHash, active = competitions, ini = activeIni, fallback = defaultRomFolders]() mutable {
       record.vpxHash = HashValue(tableHash);
       record.romHash = HashValue(romHash);
       std::string competitionError;
